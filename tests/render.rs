@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use assert_cmd::cargo::cargo_bin_cmd;
 use tempfile::TempDir;
 use trlctl::docs::export::export;
-use trlctl::docs::render::{LinkStyle, Options, Preset, Templates, render};
+use trlctl::docs::render::{LinkStyle, Options, Preset, RouteBase, Templates, render};
 
 /// A temporary copy of the worked example, outside any Git checkout, and an
 /// output directory next to it.
@@ -12,6 +12,7 @@ struct Site {
     dir: TempDir,
     root: PathBuf,
     source_url: Option<String>,
+    route_base: Option<RouteBase>,
 }
 
 impl Site {
@@ -23,6 +24,7 @@ impl Site {
             dir,
             root,
             source_url: None,
+            route_base: None,
         }
     }
 
@@ -49,7 +51,7 @@ impl Site {
                 platform: &self.root,
                 templates,
                 link_style: style,
-                route_base: None,
+                route_base: self.route_base.clone(),
                 out,
                 clean,
                 source_url: self.source_url.as_deref(),
@@ -464,7 +466,7 @@ fn links_repository_files_to_github() {
         "{index}"
     );
     assert!(
-        index.contains("[bootstrap](clusters/mgmt-1/index.md#bootstrap)"),
+        index.contains("[bootstrap](clusters/mgmt-1/BOOTSTRAP.md)"),
         "{index}"
     );
     assert!(index.contains("[nothing](missing.md)"), "{index}");
@@ -536,4 +538,113 @@ fn gives_custom_templates_the_source_url_of_a_cluster() {
     )
     .unwrap();
     assert_eq!(site.read("index.md"), "True\n");
+}
+
+fn starlight() -> Templates {
+    Templates::Preset(Preset::Starlight)
+}
+
+/// The worked example rendered with the `starlight` preset under `/layout/`.
+fn routed() -> Site {
+    let mut site = Site::new();
+    site.route_base = Some("/layout/".parse().unwrap());
+    site
+}
+
+/// Keeps only the cluster `mgmt-1`, which runs `argocd` in `prod`.
+fn only_mgmt(site: &Site) {
+    for dir in [
+        "clusters/nonprod-1",
+        "clusters/prod-eu-1",
+        "envs/dev",
+        "envs/staging",
+    ] {
+        fs::remove_dir_all(site.root.join(dir)).unwrap();
+    }
+}
+
+const ARGOCD_DIR: &str = "clusters/mgmt-1/envs/prod/apps/argocd";
+
+#[test]
+fn shows_the_only_instance_of_an_app_on_the_app_page() {
+    let site = routed();
+    fs::write(
+        site.root.join(ARGOCD_DIR).join("default/README.md"),
+        "# argocd on mgmt-1\n",
+    )
+    .unwrap();
+    fs::write(
+        site.root.join("docs/adding-an-app.md"),
+        format!(
+            "# Adding an app\n\nSee [the instance](../{ARGOCD_DIR}/default/README.md) \
+             and [the cluster](../{ARGOCD_DIR}/README.md#notes).\n"
+        ),
+    )
+    .unwrap();
+    let written = site.render(starlight(), LinkStyle::Routes).unwrap();
+    assert!(!written.contains(&PathBuf::from(format!("{ARGOCD_DIR}/default/index.md"))));
+    assert!(written.contains(&PathBuf::from(WHOAMI_PROD)));
+    let doc = site.read("docs/adding-an-app.md");
+    assert!(
+        doc.contains("[the instance](/layout/catalog/apps/argocd/)"),
+        "{doc}"
+    );
+    assert!(
+        doc.contains("[the cluster](/layout/catalog/apps/argocd/#notes)"),
+        "{doc}"
+    );
+}
+
+#[test]
+fn keeps_a_page_for_every_instance_with_a_template_directory() {
+    let site = Site::new();
+    let templates = site.dir.path().join("templates");
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(templates.join("instance.md.j2"), "{{ page.title }}\n").unwrap();
+    fs::write(templates.join("env.md.j2"), "{{ page.title }}\n").unwrap();
+    only_mgmt(&site);
+    let written = site
+        .render(Templates::Dir(templates), LinkStyle::Files)
+        .unwrap();
+    for page in [
+        format!("{ARGOCD_DIR}/default/index.md"),
+        "envs/prod/index.md".to_owned(),
+    ] {
+        assert!(written.contains(&PathBuf::from(&page)), "{page}");
+    }
+    assert!(!written.contains(&PathBuf::from("guide.md")));
+}
+
+#[test]
+fn gives_a_lone_env_a_page_only_when_it_is_documented() {
+    let site = routed();
+    only_mgmt(&site);
+    let written = site.render(starlight(), LinkStyle::Routes).unwrap();
+    assert!(!written.contains(&PathBuf::from("envs/prod/index.md")));
+    fs::write(site.root.join("envs/prod/README.md"), "# Production\n").unwrap();
+    let written = site
+        .render_into(&site.out(), starlight(), LinkStyle::Routes, true)
+        .unwrap();
+    assert!(written.contains(&PathBuf::from("envs/prod/index.md")));
+}
+
+#[test]
+fn renders_the_bootstrap_and_the_root_readme_on_pages_of_their_own() {
+    let site = routed();
+    fs::write(
+        site.root.join("docs/adding-an-app.md"),
+        "# Adding an app\n\nRead [the guide](../README.md#apps) \
+         and [the bootstrap](../clusters/mgmt-1/BOOTSTRAP.md).\n",
+    )
+    .unwrap();
+    let written = site.render(starlight(), LinkStyle::Routes).unwrap();
+    for page in ["guide.md", "clusters/mgmt-1/BOOTSTRAP.md"] {
+        assert!(written.contains(&PathBuf::from(page)), "{page}");
+    }
+    let doc = site.read("docs/adding-an-app.md");
+    assert!(doc.contains("[the guide](/layout/guide/#apps)"), "{doc}");
+    assert!(
+        doc.contains("[the bootstrap](/layout/clusters/mgmt-1/bootstrap/)"),
+        "{doc}"
+    );
 }
