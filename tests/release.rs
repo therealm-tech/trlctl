@@ -1,5 +1,5 @@
-//! `scripts/release.sh` against the real README and `src/lib.rs`, in a throwaway
-//! repository with a local `origin`.
+//! `scripts/release.sh` against the real compatibility matrix and `src/lib.rs`,
+//! in a throwaway repository with a local `origin`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -10,6 +10,7 @@ use trlctl::SPEC_VERSION;
 
 const MATRIX_HEADER: &str = "| trlctl | THEREALM GitOps layout |\n| --- | --- |\n";
 const CURRENT: &str = "999.0.0";
+const MATRIX: &str = "docs/src/content/docs/reference/compatibility.md";
 
 struct Sandbox {
     dir: tempfile::TempDir,
@@ -21,7 +22,7 @@ impl Sandbox {
             dir: tempfile::tempdir().unwrap(),
         };
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        for file in ["README.md", "src/lib.rs", "scripts/release.sh"] {
+        for file in [MATRIX, "src/lib.rs", "scripts/release.sh"] {
             let target = sandbox.repo().join(file);
             fs::create_dir_all(target.parent().unwrap()).unwrap();
             fs::copy(root.join(file), target).unwrap();
@@ -61,13 +62,13 @@ impl Sandbox {
         fs::write(path, content).unwrap();
     }
 
-    fn readme(&self) -> String {
-        fs::read_to_string(self.repo().join("README.md")).unwrap()
+    fn matrix(&self) -> String {
+        fs::read_to_string(self.repo().join(MATRIX)).unwrap()
     }
 
-    /// The README with a row for `CURRENT` on top of the matrix.
-    fn readme_with_row(&self, spec: &str) -> String {
-        self.readme().replace(
+    /// The matrix page with a row for `CURRENT` on top of the matrix.
+    fn matrix_with_row(&self, spec: &str) -> String {
+        self.matrix().replace(
             MATRIX_HEADER,
             &format!("{MATRIX_HEADER}| {CURRENT} | {spec} |\n"),
         )
@@ -119,13 +120,13 @@ impl Sandbox {
 #[test]
 fn dry_run_shows_the_row_and_changes_nothing() {
     let sandbox = Sandbox::new();
-    let before = sandbox.readme();
+    let before = sandbox.matrix();
     let report = sandbox.release(&["--dry-run", "999.1.0"]);
     assert!(
         report.contains(&format!("matrix:  add | 999.1.0 | {SPEC_VERSION} |\n")),
         "{report}"
     );
-    assert_eq!(sandbox.readme(), before);
+    assert_eq!(sandbox.matrix(), before);
     assert_eq!(sandbox.run("git", &["status", "--porcelain"]), "");
     assert_eq!(sandbox.run("git", &["tag"]), "");
 }
@@ -133,9 +134,9 @@ fn dry_run_shows_the_row_and_changes_nothing() {
 #[test]
 fn a_release_commits_its_row_on_top_of_the_matrix() {
     let sandbox = Sandbox::new();
-    let expected = sandbox.readme_with_row(SPEC_VERSION);
+    let expected = sandbox.matrix_with_row(SPEC_VERSION);
     sandbox.release(&[CURRENT]);
-    assert_eq!(sandbox.readme(), expected);
+    assert_eq!(sandbox.matrix(), expected);
     assert_eq!(sandbox.run("git", &["status", "--porcelain"]), "");
     assert_eq!(
         sandbox.run("git", &["log", "-1", "--format=%s", &format!("v{CURRENT}")]),
@@ -156,18 +157,18 @@ fn a_pre_release_adds_no_row() {
 #[test]
 fn a_release_whose_row_is_there_tags_head() {
     let sandbox = Sandbox::new();
-    let readme = sandbox.readme_with_row(SPEC_VERSION);
-    sandbox.write("repo/README.md", &readme);
+    let matrix = sandbox.matrix_with_row(SPEC_VERSION);
+    sandbox.write(&format!("repo/{MATRIX}"), &matrix);
     sandbox.commit_all("add the row");
     let report = sandbox.release(&[CURRENT]);
     assert!(report.contains("commit:  none, tagging HEAD\n"), "{report}");
-    assert_eq!(sandbox.readme(), readme);
+    assert_eq!(sandbox.matrix(), matrix);
 }
 
 #[test]
 fn refuses_a_row_that_contradicts_spec_version() {
     let sandbox = Sandbox::new();
-    sandbox.write("repo/README.md", &sandbox.readme_with_row("0.0"));
+    sandbox.write(&format!("repo/{MATRIX}"), &sandbox.matrix_with_row("0.0"));
     sandbox.commit_all("add a wrong row");
     let output = sandbox.output("bash", &["scripts/release.sh", CURRENT]);
     assert!(!output.status.success());

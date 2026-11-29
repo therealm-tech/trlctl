@@ -2,7 +2,7 @@
 //! layout (<https://github.com/therealm-tech/layout-spec>).
 
 /// Version of the specification the crate implements.
-// `scripts/release.sh` reads this line to fill the README's compatibility matrix.
+// `scripts/release.sh` reads this line to fill the documentation site's compatibility matrix.
 pub const SPEC_VERSION: &str = "1.0";
 
 pub mod docs;

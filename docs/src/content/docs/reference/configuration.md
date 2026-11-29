@@ -1,0 +1,66 @@
+---
+title: Configuration
+description: Every flag and environment variable of trlctl, and its exit statuses.
+sidebar:
+  order: 1
+---
+
+Every option is also read from an environment variable; a command-line flag
+takes precedence over the variable. A boolean variable takes `true` or
+`false`, as well as `yes`/`no`, `on`/`off` and `1`/`0`.
+
+## Every command
+
+| Variable | Flag | Default | Description |
+| --- | --- | --- | --- |
+| `TRLCTL_LOG_FILTER` | `--log-filter` | `warn` | Filter of the diagnostics on stderr, e.g. `trlctl=debug` |
+| `TRLCTL_LOG_FORMAT` | `--log-format` | `text` | Format of the diagnostics: `text` or `json` |
+
+## `init`
+
+| Variable | Flag | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `TRLCTL_DIR` | `--dir` | no | `.` | Directory to initialise |
+| `TRLCTL_CLUSTER` | `--cluster` | when stdin is not a terminal, except with `--catalog-only` | prompted | Name of the cluster to create |
+| `TRLCTL_CATALOG_URL` | `--catalog-url` | no | `origin` remote, else prompted; with `--platform-only`, prompted | URL of the repository holding the repo catalogue |
+| `TRLCTL_PLATFORM_URL` | `--platform-url` | no | the catalogue URL; with `--platform-only`, `origin` remote, else prompted | URL of the repository holding the repo platform |
+| `TRLCTL_REVISION` | `--revision` | no | `main` | Revision both repositories are read at |
+| `TRLCTL_CATALOG_ONLY` | `--catalog-only` | no | `false` | Create the repo catalogue only (`apps/`) |
+| `TRLCTL_PLATFORM_ONLY` | `--platform-only` | no | `false` | Create the repo platform only (`envs/`, `clusters/`) |
+| `TRLCTL_FORCE` | `--force` | no | `false` | Overwrite an existing `cluster.yaml` |
+
+A *prompted* value is asked for when stdin is a terminal; otherwise, without
+its flag or variable, `trlctl init` fails.
+
+## `validate`, `docs export` and `docs render`
+
+| Variable | Flag | Default | Description |
+| --- | --- | --- | --- |
+| `TRLCTL_CATALOG` | `--catalog` | `.` | Layout root of the repo catalogue, the directory holding `apps/` |
+| `TRLCTL_PLATFORM` | `--platform` | `.` | Layout root of the repo platform, the directory holding `envs/` and `clusters/` |
+
+## `validate`
+
+| Variable | Flag | Default | Description |
+| --- | --- | --- | --- |
+| `TRLCTL_OUTPUT` | `--output` | `human` | Format of the findings: `human` or `json` |
+
+## `docs render`
+
+| Variable | Flag | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `TRLCTL_DOCS_OUT` | `--out` | yes | — | Directory to render into; must be empty unless `--clean` is set |
+| `TRLCTL_DOCS_PRESET` | `--preset` | no | `markdown` | Builtin templates to render with: `markdown` or `starlight` |
+| `TRLCTL_DOCS_TEMPLATES` | `--templates` | no | — | Directory of your own [templates](/reference/templates/), in place of a preset |
+| `TRLCTL_DOCS_LINK_STYLE` | `--link-style` | no | the preset's; `files` with `--templates` | How links between pages are written: `files` or `routes` |
+| `TRLCTL_DOCS_ROUTE_BASE` | `--route-base` | no | — | Route the output directory is served at, e.g. `/layout/`; makes `routes` links root-absolute |
+| `TRLCTL_DOCS_CLEAN` | `--clean` | no | `false` | Empty the output directory before rendering into it |
+| `TRLCTL_DOCS_WATCH` | `--watch` | no | `false` | Render again on every change to the layout or the templates, until Ctrl-C |
+
+## Exit status
+
+| Status | Meaning |
+| --- | --- |
+| `0` | Success; for `validate`, the layout follows the specification, warnings or not |
+| `1` | `validate`, `docs export` or `docs render` found at least one violation |
+| `2` | Usage error, unreadable file or directory, or `init` refused to write |

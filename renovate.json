@@ -41,6 +41,24 @@
       "matchManagers": ["mise"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "mise minor and patch"
+    },
+    {
+      "description": "Minor and patch bumps of the documentation site's packages land as one PR; each major gets its own",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm minor and patch"
+    },
+    {
+      "description": "Starlight, its Markdown processor and Astro are released in lockstep: bumped one at a time, the site fails to build",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["astro", "@astrojs/**", "satteri"],
+      "groupName": "astro"
+    },
+    {
+      "description": "@astrojs/check accepts TypeScript 5 and 6 only (peer dependency): a later major fails `npm ci`",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
     }
   ]
 }

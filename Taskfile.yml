@@ -13,12 +13,16 @@ tasks:
     silent: true
 
   setup:
-    desc: Install the git hooks
+    desc: Install the documentation site's dependencies and the git hooks
+    deps:
+      - docs:deps
     cmds:
       - pre-commit install
 
   lint:
     desc: Run every pre-commit hook on the whole repository
+    deps:
+      - docs:deps
     cmds:
       - pre-commit run --all-files
 
@@ -33,15 +37,43 @@ tasks:
       - TRLCTL_UPDATE_SCHEMA=1 cargo test --lib docs::model
 
   coverage:
-    desc: Run the tests and measure their line and region coverage
+    desc: Run the tests and the documentation site's tests and measure their coverage
+    deps:
+      - docs:deps
     cmds:
       - cargo llvm-cov --workspace --all-targets --locked {{.CLI_ARGS}}
       - cargo llvm-cov report --html
+      - mkdir -p docs/coverage
+      - npm --prefix docs run coverage | tee docs/coverage/summary.txt
 
   coverage:summary:
     desc: Print the summary of the last coverage run
     cmds:
       - cargo llvm-cov report
+      - sed -n '/start of coverage report/,/end of coverage report/p' docs/coverage/summary.txt
+
+  docs:
+    desc: Build every version of the documentation site
+    deps:
+      - docs:deps
+    cmds:
+      - npm --prefix docs run build:versions
+
+  docs:test:
+    desc: Run the documentation site's tests
+    deps:
+      - docs:deps
+    cmds:
+      - npm --prefix docs test
+
+  docs:deps:
+    internal: true
+    sources:
+      - docs/package-lock.json
+    generates:
+      - docs/node_modules/.package-lock.json
+    cmds:
+      - npm ci --prefix docs
 
   build:
     desc: Build the release binary

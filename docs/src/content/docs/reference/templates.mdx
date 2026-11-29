@@ -1,9 +1,29 @@
-# Documentation templates
+---
+title: Templates
+description: Render a layout's documentation with your own MiniJinja templates.
+sidebar:
+  order: 2
+---
+
+import { Code } from "@astrojs/starlight/components";
+import base from "../../../../../examples/templates/inventory/_base.md.j2?raw";
+import dependencies from "../../../../../examples/templates/inventory/_dependencies.md.j2?raw";
+import index from "../../../../../examples/templates/inventory/index.md.j2?raw";
+import instance from "../../../../../examples/templates/inventory/instance.md.j2?raw";
 
 `trlctl docs render --templates <dir>` renders the documentation of a layout
 with your own [MiniJinja](https://docs.rs/minijinja) templates, a dialect of
 Jinja2, in place of a builtin preset. The two never mix: a template directory
 replaces the presets entirely.
+
+This page walks through
+[`examples/templates/inventory/`](https://github.com/therealm-tech/trlctl/tree/main/examples/templates/inventory),
+a template set that renders an inventory of a layout's instances and a page
+per instance. Render your layout with it from a clone of trlctl:
+
+```sh
+trlctl docs render --catalog <catalogue> --platform <platform> --templates examples/templates/inventory --out inventory
+```
 
 ## Template files
 
@@ -27,12 +47,19 @@ images, are copied next to them. Any other `*.j2` file, including in
 subdirectories, can be included, imported or extended by its path relative to
 the directory.
 
+The inventory defines two kinds, `index` and `instance`, so it renders the
+layout's page and one page per instance, plus the `docs/` documents as they
+are. Its other two files are not kinds: `_base.md.j2` is the layout both pages
+extend, and `_dependencies.md.j2` a fragment the instance page includes.
+
+<Code code={base} lang="jinja" title="_base.md.j2" />
+
 ## Context
 
 Every template receives:
 
-- `model`: the whole model of `trlctl docs export`, described by
-  [`schemas/docs-export.schema.json`](../schemas/docs-export.schema.json);
+- `model`: the whole model of [`trlctl docs export`](/guides/docs-export/),
+  described by its [JSON Schema](/guides/docs-export/#the-json-schema);
 - `page`: `kind`, `title`, and `output`, the page's path relative to the
   output directory;
 - the object of the page: `app`, `env` or `cluster` (the model's object, with
@@ -43,9 +70,33 @@ Every document of the model, a `README.md`, a `BOOTSTRAP.md` or a page of
 level-one heading, else its file name) and `output` (the path of its page,
 `null` for a `README.md` or a `BOOTSTRAP.md`, which have none).
 
+The inventory's index page reads the whole `model`: it walks
+`model.instances`, keyed by instance id, with MiniJinja's `items` filter, and
+links each one to its page.
+
+<Code code={index} lang="jinja" title="index.md.j2" />
+
+The instance page reads its own `instance`: the `README.md` of each of its
+four levels, from the most general to the instance's own, then its effective
+configuration.
+
+<Code code={instance} lang="jinja" title="instance.md.j2" />
+
+## Undefined values
+
 Printing an undefined variable, or reading an attribute of one, is an error
 that names the template. Testing one with `if`, `or` or the `default` filter
 is not, since the fields of an effective configuration are optional.
+
+The inventory relies on both. `instance.source.type or "remote"` and
+`instance.config.effective.namespace or "—"` fall back when the layout does not
+set the field, and the dependencies fragment renders nothing when an instance
+has neither dependencies nor dependents:
+
+<Code code={dependencies} lang="jinja" title="_dependencies.md.j2" />
+
+A misspelt name, `{{ instance.dependecies }}`, still fails the render rather
+than printing nothing.
 
 ## Filters and functions
 
@@ -60,33 +111,13 @@ is not, since the fields of an effective configuration are optional.
 
 MiniJinja's builtin filters and tests are available as well.
 
-## Link style
+Links follow `--link-style`, `files` by default with `--templates`; the
+[link style](/guides/docs-render/#link-style) section of `docs render` says
+which one a site needs.
 
-Links are written as relative paths to the rendered files by default
-(`--link-style files`), which GitHub and most Markdown viewers follow. A site
-generator that serves `envs/dev/index.md` at the route `envs/dev/`, such as
-Starlight, needs `--link-style routes`: links to pages become relative routes,
-in lowercase, with a trailing `/`. With `--route-base`, the route the output
-directory is served at, they become root-absolute instead: `--route-base
-/layout/` links `envs/dev/index.md` as `/layout/envs/dev/` and the index as
-`/layout/`, which is what Starlight's link validator accepts. The route base
-starts with `/`, and a missing trailing `/` is added; it needs the `routes`
-style. Links to images and other files stay relative to the file in every
-case, as site generators resolve them.
+## The presets
 
-## Example
-
-An `instance.md.j2` listing an instance's dependencies:
-
-```jinja
-# {{ page.title }}
-
-{% for id in instance.dependencies %}
-- [{{ id }}]({{ link("instance", id) }})
-{% else %}
-No dependency.
-{% endfor %}
-```
-
-The builtin presets are templates of this kind:
-[`src/docs/presets/`](../src/docs/presets/).
+The builtin presets are templates of this kind, embedded in the binary:
+[`src/docs/presets/`](https://github.com/therealm-tech/trlctl/tree/main/src/docs/presets).
+The `starlight` preset extends the `markdown` one and only overrides its
+frontmatter and heading blocks.

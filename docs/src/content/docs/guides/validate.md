@@ -1,0 +1,53 @@
+---
+title: Validate a layout
+description: Check a layout against the THEREALM GitOps layout specification with trlctl validate.
+sidebar:
+  order: 3
+---
+
+`trlctl validate` checks a layout against every rule of the
+[specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md)
+that can be checked on files, and warns about what Argo CD would fail on.
+
+## Run it
+
+Validate a repository holding both roles:
+
+```sh
+trlctl validate
+```
+
+Validate a repo catalogue and a repo platform checked out side by side, with
+JSON output for CI:
+
+```sh
+trlctl validate --catalog ../catalogue --platform . --output json
+```
+
+It exits with `1` when it finds a violation, so it fails a pull-request
+pipeline on its own; see the [exit statuses](/reference/configuration/#exit-status).
+
+## Findings
+
+Each finding names the file at fault, relative to its layout root, and the
+section of the specification it breaks. A warning is marked as such, and names
+a section only when it relates to one:
+
+```text
+clusters/nonprod-1/envs/dev/apps/whoami/default/app.yaml: §8.2: effective configuration: `revision` must not be set when `url` is not set
+clusters/nonprod-1/envs/dev/apps/whoami/default/app.yaml: warning: `apps/whoami/charts/whoami` does not exist in the repo catalogue: Argo CD will fail to render this source
+```
+
+In JSON, each finding carries `file`, `severity` (`error` or `warning`),
+`message`, and `section` when it has one.
+
+## Argo CD settings
+
+The Argo CD settings of an instance, `project`, `syncOptions`,
+`managedNamespaceMetadata` and `ignoreDifferences`, live in `argocd.yaml`
+files. `validate` warns about one of those keys in an `app.yaml`, where
+nothing reads it.
+
+What `validate` reads, how it builds each instance's effective
+configuration, and which checks depend on Git are described in
+[ARCHITECTURE.md](https://github.com/therealm-tech/trlctl/blob/main/ARCHITECTURE.md#validate).
