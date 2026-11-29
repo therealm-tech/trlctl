@@ -60,6 +60,10 @@ task test -- --test validate rejects_a_revision_without_url
   including temporary Git repositories with an `origin` remote.
 - **`tests/docs.rs`** runs `docs export` on the same fixture and asserts what
   the model holds.
+- **`tests/render.rs`** renders the fixture with each preset and with
+  template directories, and asserts the pages, their links and the copied
+  files. A change to a preset under `src/docs/presets/` comes with an
+  assertion on what it renders.
 - **`tests/release.rs`** runs [`scripts/release.sh`](scripts/release.sh) on a
   temporary repository holding a copy of the README and of `src/lib.rs`, so
   that the matrix, `SPEC_VERSION` and the script stay consistent.

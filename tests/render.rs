@@ -1,0 +1,258 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use assert_cmd::cargo::cargo_bin_cmd;
+use tempfile::TempDir;
+use trlctl::docs::export::export;
+use trlctl::docs::render::{LinkStyle, Options, Preset, Templates, render};
+
+/// A temporary copy of the worked example, outside any Git checkout, and an
+/// output directory next to it.
+struct Site {
+    dir: TempDir,
+    root: PathBuf,
+}
+
+impl Site {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("example");
+        copy_dir(Path::new("tests/fixtures/example"), &root);
+        Self { dir, root }
+    }
+
+    fn out(&self) -> PathBuf {
+        self.dir.path().join("site")
+    }
+
+    fn render(&self, templates: Templates, style: LinkStyle) -> anyhow::Result<Vec<PathBuf>> {
+        self.render_into(&self.out(), templates, style, false)
+    }
+
+    fn render_into(
+        &self,
+        out: &Path,
+        templates: Templates,
+        style: LinkStyle,
+        clean: bool,
+    ) -> anyhow::Result<Vec<PathBuf>> {
+        let model = export(&self.root, &self.root).unwrap();
+        render(
+            &model,
+            &Options {
+                catalog: &self.root,
+                platform: &self.root,
+                templates,
+                link_style: style,
+                out,
+                clean,
+            },
+        )
+    }
+
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.out().join(path)).unwrap()
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+const WHOAMI_PROD: &str = "clusters/prod-eu-1/envs/prod/apps/whoami/default/index.md";
+
+fn markdown() -> Templates {
+    Templates::Preset(Preset::Markdown)
+}
+
+#[test]
+fn renders_a_page_for_every_place_with_the_markdown_preset() {
+    let site = Site::new();
+    let written = site.render(markdown(), LinkStyle::Files).unwrap();
+    for page in [
+        "index.md",
+        "catalog/apps/whoami/index.md",
+        "catalog/apps/whoami/docs/troubleshooting.md",
+        "envs/prod/index.md",
+        "clusters/mgmt-1/index.md",
+        "docs/adding-an-app.md",
+        WHOAMI_PROD,
+    ] {
+        assert!(
+            written.contains(&PathBuf::from(page)),
+            "{page} missing from {written:#?}"
+        );
+    }
+    let index = site.read("index.md");
+    assert!(index.starts_with("# Platform GitOps repository\n"));
+    assert!(index.contains("[whoami](catalog/apps/whoami/index.md)"));
+    assert!(index.contains("```mermaid"));
+    assert!(
+        site.read("clusters/mgmt-1/index.md")
+            .contains("## Bootstrap")
+    );
+}
+
+#[test]
+fn stacks_the_readmes_and_rewrites_their_links_for_the_instance_page() {
+    let site = Site::new();
+    site.render(markdown(), LinkStyle::Files).unwrap();
+    let page = site.read(WHOAMI_PROD);
+    assert!(page.contains("## Catalogue\n"));
+    assert!(page.contains("## This instance\n"));
+    assert!(page.contains(
+        "[troubleshooting](../../../../../../../catalog/apps/whoami/docs/troubleshooting.md)"
+    ));
+    assert!(page.contains("| `/namespace` | `apps/whoami/app.yaml` |"));
+    assert!(page.contains("## Argo CD"));
+}
+
+#[test]
+fn copies_the_referenced_assets_and_links_them() {
+    let site = Site::new();
+    let docs = site.root.join("apps/whoami/docs");
+    fs::create_dir_all(docs.join("img")).unwrap();
+    fs::write(docs.join("img/flow.png"), "png").unwrap();
+    fs::write(
+        site.root.join("apps/whoami/README.md"),
+        "# whoami\n\n![flow](docs/img/flow.png)\n",
+    )
+    .unwrap();
+    site.render(markdown(), LinkStyle::Files).unwrap();
+    assert_eq!(site.read("catalog/apps/whoami/docs/img/flow.png"), "png");
+    assert!(
+        site.read(WHOAMI_PROD)
+            .contains("![flow](../../../../../../../catalog/apps/whoami/docs/img/flow.png)")
+    );
+    assert!(
+        site.read("catalog/apps/whoami/index.md")
+            .contains("![flow](docs/img/flow.png)")
+    );
+}
+
+#[test]
+fn writes_starlight_frontmatter_and_route_links() {
+    let site = Site::new();
+    site.render(Templates::Preset(Preset::Starlight), LinkStyle::Routes)
+        .unwrap();
+    let page = site.read(WHOAMI_PROD);
+    assert!(page.starts_with("---\ntitle: \"prod-eu-1/prod/whoami/default\"\n---\n"));
+    assert!(!page.contains("\n# "));
+    assert!(page.contains("[prod-eu-1](../../../../../)"));
+    let doc = site.read("catalog/apps/whoami/docs/troubleshooting.md");
+    assert!(doc.starts_with("---\ntitle: \"Troubleshooting whoami\"\n---\n"));
+    assert!(!doc.contains("# Troubleshooting whoami"));
+}
+
+#[test]
+fn renders_only_the_kinds_a_template_directory_defines() {
+    let site = Site::new();
+    let templates = site.dir.path().join("templates");
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(templates.join("app.md.j2"), "{{ page.title }}\n").unwrap();
+    fs::write(
+        templates.join("instance.txt.j2"),
+        "{{ instance.id }} -> {{ link(\"app\", instance.app) }}\n",
+    )
+    .unwrap();
+    let written = site
+        .render(Templates::Dir(templates), LinkStyle::Files)
+        .unwrap();
+    assert!(!written.contains(&PathBuf::from("index.md")));
+    assert!(!written.contains(&PathBuf::from("envs/prod/index.md")));
+    assert_eq!(
+        site.read("clusters/prod-eu-1/envs/prod/apps/whoami/default/index.txt"),
+        "prod-eu-1/prod/whoami/default -> ../../../../../../../catalog/apps/whoami/index.md\n"
+    );
+    assert_eq!(site.read("catalog/apps/whoami/index.md"), "whoami\n");
+    assert!(written.contains(&PathBuf::from("docs/adding-an-app.md")));
+}
+
+#[test]
+fn refuses_two_templates_for_one_kind() {
+    let site = Site::new();
+    let templates = site.dir.path().join("templates");
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(templates.join("app.md.j2"), "a").unwrap();
+    fs::write(templates.join("app.mdx.j2"), "b").unwrap();
+    let error = site
+        .render(Templates::Dir(templates), LinkStyle::Files)
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("two templates render the app pages")
+    );
+}
+
+#[test]
+fn names_the_template_that_fails() {
+    let site = Site::new();
+    let templates = site.dir.path().join("templates");
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(templates.join("app.md.j2"), "{{ app.missing.field }}").unwrap();
+    let error = site
+        .render(Templates::Dir(templates), LinkStyle::Files)
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("app.md.j2"), "{error:#}");
+}
+
+#[test]
+fn refuses_a_non_empty_output_unless_cleaning_it() {
+    let site = Site::new();
+    let out = site.out();
+    fs::create_dir_all(&out).unwrap();
+    fs::write(out.join("stale.md"), "old").unwrap();
+    let error = site
+        .render_into(&out, markdown(), LinkStyle::Files, false)
+        .unwrap_err();
+    assert!(error.to_string().contains("--clean"));
+    site.render_into(&out, markdown(), LinkStyle::Files, true)
+        .unwrap();
+    assert!(!out.join("stale.md").exists());
+    assert!(out.join("index.md").exists());
+}
+
+#[test]
+fn refuses_an_output_that_holds_or_feeds_the_layout() {
+    let site = Site::new();
+    let holding = site
+        .render_into(site.dir.path(), markdown(), LinkStyle::Files, true)
+        .unwrap_err();
+    assert!(holding.to_string().contains("holds the layout root"));
+    let feeding = site
+        .render_into(
+            &site.root.join("docs/site"),
+            markdown(),
+            LinkStyle::Files,
+            false,
+        )
+        .unwrap_err();
+    assert!(feeding.to_string().contains("which the layout reads"));
+    assert!(site.root.join("apps").exists());
+}
+
+#[test]
+fn prints_the_rendered_files() {
+    let site = Site::new();
+    cargo_bin_cmd!("trlctl")
+        .args(["docs", "render", "--preset", "starlight", "--catalog"])
+        .arg(&site.root)
+        .arg("--platform")
+        .arg(&site.root)
+        .arg("--out")
+        .arg(site.out())
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("site/index.md"));
+    assert!(site.read("index.md").starts_with("---\n"));
+}

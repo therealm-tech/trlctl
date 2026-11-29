@@ -1,0 +1,60 @@
+{% block frontmatter %}{% endblock %}
+{% block heading %}
+# {{ page.title }}
+
+{% endblock %}
+{% set root = model.platform.documentation %}
+{% if root.readme %}
+{{ root.readme | markdown(strip_title=true) }}
+
+{% endif %}
+{% set catalog_docs = model.catalog.documentation %}
+{% if catalog_docs and catalog_docs.readme %}
+## Catalogue
+
+{{ catalog_docs.readme | markdown(strip_title=true, shift=1) }}
+
+{% endif %}
+{% set docs = root.docs + (catalog_docs.docs if catalog_docs else []) %}
+{% if docs %}
+## Documentation
+
+{% for item in docs %}
+- [{{ item.title }}]({{ item | href }})
+{% endfor %}
+
+{% endif %}
+## Apps
+
+| App | Instances |
+| --- | ---: |
+{% for name, app in model.catalog.apps | items %}
+| [{{ name }}]({{ link("app", name) }}) | {{ app.instances | length }} |
+{% endfor %}
+
+## Envs
+
+| Env | Instances |
+| --- | ---: |
+{% for name, env in model.platform.envs | items %}
+| [{{ name }}]({{ link("env", name) }}) | {{ env.instances | length }} |
+{% endfor %}
+
+## Clusters
+
+| Cluster | Catalogue revision | Platform revision |
+| --- | --- | --- |
+{% for name, cluster in model.platform.clusters | items %}
+| [{{ name }}]({{ link("cluster", name) }}) | `{{ cluster.repo.catalog.revision }}` | `{{ cluster.repo.platform.revision }}` |
+{% endfor %}
+{% if model.dependencyGraph.edges %}
+
+## Dependencies
+
+```mermaid
+flowchart LR
+{% for edge in model.dependencyGraph.edges %}
+  {{ edge.from | node_id }}["{{ edge.from }}"] --> {{ edge.to | node_id }}["{{ edge.to }}"]
+{% endfor %}
+```
+{% endif %}

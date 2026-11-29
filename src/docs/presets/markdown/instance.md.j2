@@ -1,0 +1,93 @@
+{% block frontmatter %}{% endblock %}
+{% block heading %}
+# {{ page.title }}
+
+{% endblock %}
+{% set labels = {"catalogue": "Catalogue", "env": "Env " ~ instance.env, "clusterApp": "On " ~ instance.cluster, "instance": "This instance"} %}
+{% set bindings = {"argocd": "Argo CD"} %}
+App [{{ instance.app }}]({{ link("app", instance.app) }}), env [{{ instance.env }}]({{ link("env", instance.env) }}), cluster [{{ instance.cluster }}]({{ link("cluster", instance.cluster) }}).
+
+{% for level in instance.documentation %}
+{% if level.documentation.readme %}
+## {{ labels[level.level] }}
+
+{{ level.documentation.readme | markdown(strip_title=true, shift=2) }}
+
+{% if level.documentation.docs %}
+{% for item in level.documentation.docs %}
+- [{{ item.title }}]({{ item | href }})
+{% endfor %}
+
+{% endif %}
+{% endif %}
+{% endfor %}
+## Source
+
+| | |
+| --- | --- |
+| Type | {{ instance.source.type or "decided by the content of the repository" }} |
+| Repository | `{{ instance.source.repository }}` |
+{% if instance.source.chart %}
+| Chart | `{{ instance.source.chart }}` |
+{% endif %}
+{% if instance.source.path %}
+| Path | `{{ instance.source.path }}` |
+{% endif %}
+| Revision | `{{ instance.source.revision }}` |
+{% if instance.valuesFiles %}
+
+Helm values, least specific first:
+
+{% for file in instance.valuesFiles %}
+- `{{ file.path }}` ({{ labels[file.level] | lower }})
+{% endfor %}
+{% endif %}
+{% if instance.manifests %}
+
+Plain manifests:
+
+{% for file in instance.manifests %}
+- `{{ file }}`
+{% endfor %}
+{% endif %}
+
+## Configuration
+
+```yaml
+{{ instance.config.effective | yaml }}
+```
+{% if instance.config.provenance %}
+
+| Value | Set in |
+| --- | --- |
+{% for pointer, file in instance.config.provenance | items %}
+| `{{ pointer }}` | `{{ file }}` |
+{% endfor %}
+{% endif %}
+{% for binding, resolved in instance.bindings | items %}
+{% if resolved.provenance %}
+
+## {{ bindings[binding] or binding }}
+
+```yaml
+{{ resolved.effective | yaml }}
+```
+
+| Value | Set in |
+| --- | --- |
+{% for pointer, file in resolved.provenance | items %}
+| `{{ pointer }}` | `{{ file }}` |
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% if instance.dependencies or instance.dependents %}
+
+## Dependencies
+
+{% for id in instance.dependencies %}
+- Depends on [{{ id }}]({{ link("instance", id) }})
+{% endfor %}
+{% for id in instance.dependents %}
+- Needed by [{{ id }}]({{ link("instance", id) }})
+{% endfor %}
+{% endif %}

@@ -25,7 +25,9 @@ It implements the specification's core and its Argo CD binding, whose
   that can be checked on files, and warns about what Argo CD would fail on;
 - `trlctl docs export` prints the resolved layout as JSON, for documentation
   templates: every instance with its effective configuration, where each value
-  comes from, its dependencies, and the documentation files of every level.
+  comes from, its dependencies, and the documentation files of every level;
+- `trlctl docs render` turns it into a documentation site: Markdown to browse
+  on GitHub, pages for Starlight, or your own templates.
 
 It works offline, on local checkouts: it does not render Argo CD objects, talk
 to a cluster, or fetch the repositories a `cluster.yaml` names. See
@@ -226,7 +228,7 @@ In JSON, each finding carries `file`, `severity` (`error` or `warning`),
 | Status | Meaning |
 | --- | --- |
 | `0` | Success; for `validate`, the layout follows the specification, warnings or not |
-| `1` | `validate` or `docs export` found at least one violation |
+| `1` | `validate`, `docs export` or `docs render` found at least one violation |
 | `2` | Usage error, unreadable file or directory, or `init` refused to write |
 
 The Argo CD settings of an instance, `project`, `syncOptions`,
@@ -264,6 +266,34 @@ and exits with `1`. The model is keyed by instance id,
 Its JSON Schema is
 [`schemas/docs-export.schema.json`](schemas/docs-export.schema.json).
 Repository URLs come without their credentials.
+
+Render the documentation as Markdown to commit and browse on GitHub, which
+draws the dependency graph from its Mermaid diagram:
+
+```sh
+trlctl docs render --out docs/layout
+```
+
+Or as the pages of a [Starlight](https://starlight.astro.build) site, with
+their frontmatter and links to its routes; the Mermaid diagram needs a Mermaid
+plugin in the site:
+
+```sh
+trlctl docs render --preset starlight --out site/src/content/docs/layout --clean
+```
+
+`render` writes one page for the layout, each app, env and cluster, and each
+instance, which stacks the `README.md` of its four levels and shows its source,
+its effective configuration and where each value is set, and its dependencies.
+The pages of the `docs/` directories and the files they reference come along,
+their relative links rewritten. It takes the same `--catalog` and `--platform`
+as `validate`, refuses a layout with a violation like `docs export`, and
+refuses an output directory that is not empty unless `--clean` empties it
+first. It also refuses one that holds a layout root or sits in a directory
+the layout reads.
+
+With `--templates <dir>`, your own templates render the pages instead of a
+preset; [docs/templates.md](docs/templates.md) describes what they receive.
 
 ## Compatibility
 
