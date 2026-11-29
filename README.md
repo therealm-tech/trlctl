@@ -7,8 +7,8 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/therealm-tech/trlctl/badge)](https://scorecard.dev/viewer/?uri=github.com/therealm-tech/trlctl)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17223/badge)](https://www.bestpractices.dev/projects/17223)
 
-`trlctl` scaffolds and validates Git repositories that follow the therealm
-Argo CD layout.
+`trlctl`, the THEREALM Layout Controller, scaffolds and validates Git
+repositories that follow the therealm Argo CD layout.
 
 Built and maintained by [THEREALM](https://therealm.tech).
 
