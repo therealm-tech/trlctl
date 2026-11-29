@@ -545,6 +545,52 @@ fn limits_a_catalogue_path_to_the_instance_app() {
 }
 
 #[test]
+fn rejects_a_catalogue_path_that_names_no_chart_directory() {
+    for chart in [
+        "",
+        ".",
+        "..",
+        "/",
+        "./",
+        "../",
+        "whoami/",
+        "whoami/..",
+        "a/b",
+    ] {
+        let example = Example::new();
+        let path = format!("apps/whoami/charts/{chart}");
+        example.write(WHOAMI_DEV, &format!("app:\n  path: {path}\n"));
+        example.assert_finding(
+            WHOAMI_DEV,
+            "§8.2",
+            &format!("`{path}` has no `url`, so it must be"),
+        );
+    }
+}
+
+#[test]
+fn accepts_any_directory_name_as_a_chart() {
+    for chart in ["whoami", "Who_ami.v2", ".hidden", "..."] {
+        let example = Example::new();
+        example.write(
+            &format!("apps/whoami/charts/{chart}/Chart.yaml"),
+            "apiVersion: v2\nname: whoami\nversion: 0.1.0\n",
+        );
+        example.write(
+            WHOAMI_DEV,
+            &format!("app:\n  path: apps/whoami/charts/{chart}\n"),
+        );
+        let findings = example.findings();
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f.file == WHOAMI_DEV || f.is_error()),
+            "{chart}: {findings:#?}"
+        );
+    }
+}
+
+#[test]
 fn warns_about_a_missing_designated_directory() {
     let example = Example::new();
     example.write(WHOAMI_DEV, "app:\n  path: apps/whoami/charts/missing\n");
