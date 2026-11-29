@@ -27,7 +27,9 @@ It implements the specification's core and its Argo CD binding, whose
   templates: every instance with its effective configuration, where each value
   comes from, its dependencies, and the documentation files of every level;
 - `trlctl docs render` turns it into a documentation site: Markdown to browse
-  on GitHub, pages for Starlight, or your own templates.
+  on GitHub, pages for Starlight, or your own templates;
+- `trlctl docs site` creates a Starlight site that renders the layout's pages
+  on every run.
 
 It works offline, on local checkouts: it does not render Argo CD objects, talk
 to a cluster, or fetch the repositories a `cluster.yaml` names. See

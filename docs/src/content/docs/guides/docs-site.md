@@ -1,0 +1,60 @@
+---
+title: Create a documentation site
+description: Create a Starlight site that documents a layout with trlctl docs site.
+sidebar:
+  order: 6
+---
+
+`trlctl docs site` creates a [Starlight](https://starlight.astro.build) site
+that documents a layout: each run renders the layout's pages with
+`trlctl docs render`, so the site always matches the layout's files.
+
+## Create it
+
+From the layout root of a repository holding both roles:
+
+```sh
+trlctl docs site site
+```
+
+It creates `site/` and prints the files it wrote. The directory must be
+missing or empty. `--catalog` and `--platform` name the layout roots when they
+are not the current directory, as for [`validate`](/guides/validate/); the site
+records them relative to itself, so it works from any clone.
+
+`--title` sets the site's title. Once the site is served somewhere, `--site`
+records its public URL and `--base` the path it is served under, such as
+`/gitops/` for a repository's GitHub Pages without a custom domain. They land
+in `trlctl-site.json`, which can be edited later.
+
+## Run it
+
+The site needs [Node.js](https://nodejs.org) 22.23 or later, and `trlctl` on
+the `PATH`:
+
+```sh
+cd site
+npm ci
+npm run dev
+```
+
+`npm run dev` renders the layout into `src/content/docs/layout/`, then
+serves the site with live reload. Run
+[`trlctl docs render --watch`](/guides/docs-render/#watch) with the arguments
+of the `render` script in `package.json` in another terminal to keep the pages
+current while editing the layout. `npm run build` renders the layout and
+builds the static site into `dist/`, and fails on a broken internal link.
+
+## What it holds
+
+- `package.json` and `package-lock.json`, which pin Astro, Starlight, the
+  link validator and the Mermaid integration that draws the dependency
+  graph, at versions trlctl's own tests build with;
+- `astro.config.mjs`, which reads `trlctl-site.json` and lists the rendered
+  pages under a *Layout* sidebar group;
+- `src/content/docs/index.md`, the home page, next to which your own pages go;
+- a `.gitignore` that leaves out the dependencies, the build, and the rendered
+  pages, which come from the layout.
+
+The rendered pages link each other by root-absolute routes, `/layout/…`, which
+the site prefixes with its base. Link your own pages the same way.

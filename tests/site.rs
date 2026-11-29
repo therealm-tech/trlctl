@@ -1,0 +1,83 @@
+use std::fs;
+
+use assert_cmd::cargo::cargo_bin_cmd;
+use predicates::str::contains;
+
+#[test]
+fn creates_a_site_that_renders_the_layout_around_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = dir.path().join("gitops");
+    fs::create_dir_all(&layout).unwrap();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(&layout)
+        .args(["docs", "site", "docs/site", "--title", "Platform \"docs\""])
+        .assert()
+        .success()
+        .stdout(contains("docs/site/package-lock.json"))
+        .stderr(contains("npm ci && npm run dev"));
+    let site = layout.join("docs/site");
+    let package = fs::read_to_string(site.join("package.json")).unwrap();
+    assert!(package.contains("--catalog ../.. --platform ../.."));
+    let _: serde_json::Value = serde_json::from_str(&package).unwrap();
+    let settings: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(site.join("trlctl-site.json")).unwrap()).unwrap();
+    assert_eq!(
+        settings,
+        serde_json::json!({ "title": "Platform \"docs\"" })
+    );
+    for file in [
+        "astro.config.mjs",
+        "src/content.config.mjs",
+        "src/content/docs/index.md",
+        ".gitignore",
+    ] {
+        assert!(site.join(file).is_file(), "{file} missing");
+    }
+}
+
+#[test]
+fn records_the_public_url_and_base() {
+    let dir = tempfile::tempdir().unwrap();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args([
+            "docs",
+            "site",
+            "site",
+            "--site",
+            "https://org.github.io",
+            "--base",
+            "/gitops",
+        ])
+        .assert()
+        .success();
+    let settings: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(dir.path().join("site/trlctl-site.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(settings["site"], "https://org.github.io");
+    assert_eq!(settings["base"], "/gitops/");
+}
+
+#[test]
+fn refuses_a_non_empty_directory_and_a_relative_base() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("site")).unwrap();
+    fs::write(dir.path().join("site/keep.md"), "mine").unwrap();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "site", "site"])
+        .assert()
+        .code(2)
+        .stderr(contains("is not empty"));
+    assert_eq!(
+        fs::read_to_string(dir.path().join("site/keep.md")).unwrap(),
+        "mine"
+    );
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "site", "other", "--base", "gitops"])
+        .assert()
+        .code(2)
+        .stderr(contains("does not start with `/`"));
+}
