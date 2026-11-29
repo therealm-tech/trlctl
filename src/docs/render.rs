@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use tracing::{debug, warn};
 
 use super::documentation::REFERENCE;
-use super::forge::{Forge, forges};
+use super::forge::{Forge, cluster_forges, forges};
 use super::model::Export;
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir, relative, unreadable};
@@ -120,6 +120,8 @@ struct Site {
     platform: PathBuf,
     /// Where each role's repository files are read on their forge.
     forges: (Option<Forge>, Option<Forge>),
+    /// The same for each cluster on its own, by cluster name.
+    cluster_forges: BTreeMap<String, (Option<Forge>, Option<Forge>)>,
     /// Links to repository files left relative for want of a forge.
     unlinked: AtomicUsize,
 }
@@ -153,6 +155,7 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
         catalog: options.catalog.to_owned(),
         platform: options.platform.to_owned(),
         forges: forges(model, options.source_url),
+        cluster_forges: cluster_forges(model, options.source_url),
         unlinked: AtomicUsize::new(0),
     };
     plan_documentation(&mut json, &extensions, &mut site);
@@ -794,6 +797,15 @@ fn environment(sources: &Sources, site: &Arc<Site>) -> Result<Environment<'stati
             Ok(href_site.link(&current_output(state)?, &target, true))
         },
     );
+    let source_site = Arc::clone(site);
+    env.add_function(
+        "source_url",
+        move |cluster: String, role: String, path: String| -> Result<Template, Error> {
+            Ok(source_site
+                .source_url(&cluster, &role, &path)?
+                .map_or_else(|| Template::from(()), Template::from))
+        },
+    );
     env.add_filter("node_id", |id: String| -> String {
         id.chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -942,6 +954,30 @@ impl Site {
         Some(forge.link(path, target.is_dir()))
     }
 
+    /// The forge URL of `path`, a directory when it ends with `/` or is the
+    /// layout root, in the repository `cluster` reads `role` from; `None`
+    /// when that repository has no known forge.
+    fn source_url(&self, cluster: &str, role: &str, path: &str) -> Result<Option<String>, Error> {
+        let invalid = |message| Error::new(ErrorKind::InvalidOperation, message);
+        let (catalog, platform) = self
+            .cluster_forges
+            .get(cluster)
+            .ok_or_else(|| invalid(format!("no cluster named {cluster:?}")))?;
+        let forge = match role {
+            "catalog" => catalog,
+            "platform" => platform,
+            _ => {
+                return Err(invalid(format!(
+                    "no repository role named {role:?}: expected \"catalog\" or \"platform\""
+                )));
+            }
+        };
+        let directory = path.is_empty() || path.ends_with('/');
+        Ok(forge
+            .as_ref()
+            .map(|forge| forge.link(path.trim_end_matches('/'), directory)))
+    }
+
     /// The link from the page at `from` to the output file `to`, both
     /// relative to the output directory, in the site's link style.
     fn link(&self, from: &str, to: &str, to_page: bool) -> String {
@@ -1053,7 +1089,8 @@ fn passthrough(page: &Page, site: &Site) -> Result<String> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{LinkStyle, RouteBase, Site, first_heading, headings};
+    use super::{Forge, LinkStyle, RouteBase, Site, first_heading, headings};
+    use crate::docs::model::Repo;
 
     fn site(style: LinkStyle) -> Site {
         Site {
@@ -1066,7 +1103,64 @@ mod tests {
             catalog: std::path::PathBuf::new(),
             platform: std::path::PathBuf::new(),
             forges: (None, None),
+            cluster_forges: BTreeMap::new(),
             unlinked: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    fn site_with_a_cluster(url: &str, path: &str) -> Site {
+        let repo = Repo {
+            url: url.to_owned(),
+            revision: "HEAD".to_owned(),
+            path: path.to_owned(),
+        };
+        let mut site = site(LinkStyle::Files);
+        site.cluster_forges
+            .insert("lab".to_owned(), (None, Forge::from_clusters([&repo])));
+        site
+    }
+
+    #[test]
+    fn links_a_source_file_or_directory_under_the_layout_root() {
+        let site = site_with_a_cluster("git@github.com:org/repo.git", "gitops");
+        for (path, url) in [
+            (
+                "clusters/lab/cluster.yaml",
+                "https://github.com/org/repo/blob/HEAD/gitops/clusters/lab/cluster.yaml",
+            ),
+            (
+                "clusters/lab/",
+                "https://github.com/org/repo/tree/HEAD/gitops/clusters/lab",
+            ),
+            ("", "https://github.com/org/repo/tree/HEAD/gitops"),
+            ("/", "https://github.com/org/repo/tree/HEAD/gitops"),
+        ] {
+            let found = site.source_url("lab", "platform", path).unwrap();
+            assert_eq!(found.as_deref(), Some(url), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn links_the_root_of_a_repository_that_is_the_layout_root() {
+        let site = site_with_a_cluster("https://github.com/org/repo", "");
+        assert_eq!(
+            site.source_url("lab", "platform", "").unwrap().as_deref(),
+            Some("https://github.com/org/repo/tree/HEAD/")
+        );
+    }
+
+    #[test]
+    fn gives_no_source_url_without_a_known_forge() {
+        let site = site_with_a_cluster("https://git.example.com/org/repo", "");
+        assert_eq!(site.source_url("lab", "platform", "a.md").unwrap(), None);
+    }
+
+    #[test]
+    fn names_an_unknown_cluster_or_role() {
+        let site = site_with_a_cluster("https://github.com/org/repo", "");
+        for (cluster, role, name) in [("edge", "platform", "edge"), ("lab", "infra", "infra")] {
+            let error = site.source_url(cluster, role, "a.md").unwrap_err();
+            assert!(error.to_string().contains(name), "{error}");
         }
     }
 

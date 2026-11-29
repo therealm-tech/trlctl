@@ -113,7 +113,7 @@ struct SiteArgs {
     #[arg(long, env = "TRLCTL_DOCS_SITE_BASE")]
     base: Option<String>,
 
-    /// URL of a repository file, with `{path}` for its path, for a forge other than GitHub or GitLab
+    /// URL of a repository file, with `{path}` for its path, for a forge trlctl does not recognise
     #[arg(long, env = "TRLCTL_DOCS_SITE_SOURCE_URL", value_parser = source_url)]
     source_url: Option<String>,
 }
@@ -173,8 +173,8 @@ struct RenderArgs {
     /// Links from the documentation to repository files that are not
     /// documentation point there, e.g.
     /// `https://git.example.com/org/repo/src/branch/main/{path}`. Without it,
-    /// they point at GitHub or GitLab when every cluster reads the role from
-    /// one repository there.
+    /// they point at GitHub, GitLab, Gitea or Forgejo when every cluster reads
+    /// the role from one repository there.
     #[arg(long, env = "TRLCTL_DOCS_SOURCE_URL", value_parser = source_url, conflicts_with = "site")]
     source_url: Option<String>,
 }

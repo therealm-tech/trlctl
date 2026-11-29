@@ -77,10 +77,11 @@ clusters read different revisions:
 | --- | --- | --- |
 | GitHub | `https://github.com/<org>/<repo>/blob/<revision>/<path>` | `…/tree/<revision>/<path>` |
 | GitLab | `https://<host>/<group>/<repo>/-/blob/<revision>/<path>` | `…/-/tree/<revision>/<path>` |
+| Gitea, Forgejo | `https://<host>/<org>/<repo>/src/<revision>/<path>` | the same |
 
 The forge is read from the clusters' `cluster.yaml`, for each role: when every
-cluster reads the role from one repository on GitHub, or on a host with a
-`gitlab` label. Any other forge, or clusters that read a role from different
+cluster reads the role from one repository on `github.com`, or on a host whose
+name contains `gitlab`, `gitea` or `forgejo`. Any other forge, or clusters that read a role from different
 repositories, needs `--source-url`, a URL with `{path}` for the file's path in
 the repository:
 
