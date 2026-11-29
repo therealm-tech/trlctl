@@ -1,0 +1,16 @@
+{% extends "_base.md.j2" %}
+{% block body %}
+[Back to the inventory]({{ link("index") }})
+
+{% for level in instance.documentation if level.documentation.readme %}
+{{ level.documentation.readme | markdown(strip_title=true, shift=1) }}
+
+{% endfor %}
+## Effective configuration
+
+```yaml
+{{ instance.config.effective | yaml }}
+```
+
+{% include "_dependencies.md.j2" %}
+{% endblock %}
