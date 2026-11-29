@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
 use minijinja::syntax::SyntaxConfig;
@@ -11,9 +12,10 @@ use minijinja::value::{Kwargs, Serde, Value as Template};
 use minijinja::{Environment, Error, ErrorKind, State, UndefinedBehavior};
 use regex::Captures;
 use serde_json::{Map, Value};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::documentation::REFERENCE;
+use super::forge::{Forge, forges};
 use super::model::Export;
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir, relative, unreadable};
@@ -89,6 +91,9 @@ pub struct Options<'a> {
     pub out: &'a Path,
     /// Empty `out` before rendering into it.
     pub clean: bool,
+    /// Where a repository file a document links to is read, as a URL with
+    /// `{path}` in it; derived from the clusters' repositories when `None`.
+    pub source_url: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -110,6 +115,13 @@ struct Site {
     docs: BTreeMap<(Role, String), String>,
     /// Output paths of the `docs/` assets, by role and layout path.
     assets: BTreeMap<(Role, String), String>,
+    /// The layout roots, to tell a repository file from a broken link.
+    catalog: PathBuf,
+    platform: PathBuf,
+    /// Where each role's repository files are read on their forge.
+    forges: (Option<Forge>, Option<Forge>),
+    /// Links to repository files left relative for want of a forge.
+    unlinked: AtomicUsize,
 }
 
 struct Page {
@@ -138,6 +150,10 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
         place_pages: BTreeMap::new(),
         docs: BTreeMap::new(),
         assets: BTreeMap::new(),
+        catalog: options.catalog.to_owned(),
+        platform: options.platform.to_owned(),
+        forges: forges(model, options.source_url),
+        unlinked: AtomicUsize::new(0),
     };
     plan_documentation(&mut json, &extensions, &mut site);
     let pages = plan_pages(&json, &extensions, &mut site);
@@ -173,6 +189,13 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
         }
         fs::copy(root.join(path), &target).with_context(|| unwritable(&target))?;
         written.push(PathBuf::from(output));
+    }
+    let unlinked = site.unlinked.load(Ordering::Relaxed);
+    if unlinked > 0 {
+        warn!(
+            unlinked,
+            "links to repository files left relative: no forge for their repository; pass --source-url"
+        );
     }
     written.sort();
     debug!(count = written.len(), out = %options.out.display(), "documentation rendered");
@@ -838,10 +861,20 @@ fn rewrite_links(content: &str, path: &str, role: Role, page: &str, site: &Site)
                 return whole.as_str().to_owned();
             }
             let layout = layout_path(&base.join(file));
-            let Some((output, is_page)) = output_of(site, role, &layout) else {
+            let link = if let Some((output, is_page)) = output_of(site, role, &layout) {
+                format!("{}{suffix}", site.link(page, &output, is_page))
+            } else if let Some(output) = bootstrap_page(site, role, &layout) {
+                let anchor = if suffix.is_empty() {
+                    "#bootstrap"
+                } else {
+                    suffix
+                };
+                format!("{}{anchor}", site.link(page, &output, true))
+            } else if let Some(url) = site.source_link(role, &layout) {
+                format!("{url}{suffix}")
+            } else {
                 return whole.as_str().to_owned();
             };
-            let link = format!("{}{suffix}", site.link(page, &output, is_page));
             let start = target.start() - whole.start();
             let end = target.end() - whole.start();
             let text = whole.as_str();
@@ -876,7 +909,39 @@ fn output_of(site: &Site, role: Role, path: &str) -> Option<(String, bool)> {
         .map(|output| (output.clone(), true))
 }
 
+/// The page of the cluster whose `BOOTSTRAP.md` is at `path`, which shows it.
+fn bootstrap_page(site: &Site, role: Role, path: &str) -> Option<String> {
+    let cluster = path
+        .strip_prefix("clusters/")?
+        .strip_suffix("/BOOTSTRAP.md")?;
+    if role != Role::Platform || cluster.contains('/') {
+        return None;
+    }
+    site.pages
+        .get(&("cluster".to_owned(), cluster.to_owned()))
+        .cloned()
+}
+
 impl Site {
+    /// The forge URL of the file or directory `path` of the layout of
+    /// `role`, when it exists there; `None` for a broken link, or a file of a
+    /// repository with no forge known.
+    fn source_link(&self, role: Role, path: &str) -> Option<String> {
+        let (root, forge) = match role {
+            Role::Catalog => (&self.catalog, &self.forges.0),
+            Role::Platform => (&self.platform, &self.forges.1),
+        };
+        let target = root.join(path);
+        if path.is_empty() || !target.exists() {
+            return None;
+        }
+        let Some(forge) = forge else {
+            self.unlinked.fetch_add(1, Ordering::Relaxed);
+            return None;
+        };
+        Some(forge.link(path, target.is_dir()))
+    }
+
     /// The link from the page at `from` to the output file `to`, both
     /// relative to the output directory, in the site's link style.
     fn link(&self, from: &str, to: &str, to_page: bool) -> String {
@@ -998,6 +1063,10 @@ mod tests {
             place_pages: BTreeMap::new(),
             docs: BTreeMap::new(),
             assets: BTreeMap::new(),
+            catalog: std::path::PathBuf::new(),
+            platform: std::path::PathBuf::new(),
+            forges: (None, None),
+            unlinked: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 

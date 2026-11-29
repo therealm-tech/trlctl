@@ -14,7 +14,7 @@ fn creates_a_site_that_renders_the_layout_around_it() {
         .assert()
         .success()
         .stdout(contains("docs/site/package-lock.json"))
-        .stderr(contains("npm ci && npm run dev"));
+        .stderr(contains("npm ci && trlctl docs serve"));
     let site = layout.join("docs/site");
     let package = fs::read_to_string(site.join("package.json")).unwrap();
     assert!(package.contains("\"render\": \"trlctl docs render --site .\""));

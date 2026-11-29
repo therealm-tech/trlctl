@@ -11,6 +11,7 @@ use trlctl::docs::render::{LinkStyle, Options, Preset, Templates, render};
 struct Site {
     dir: TempDir,
     root: PathBuf,
+    source_url: Option<String>,
 }
 
 impl Site {
@@ -18,7 +19,11 @@ impl Site {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("example");
         copy_dir(Path::new("tests/fixtures/example"), &root);
-        Self { dir, root }
+        Self {
+            dir,
+            root,
+            source_url: None,
+        }
     }
 
     fn out(&self) -> PathBuf {
@@ -47,6 +52,7 @@ impl Site {
                 route_base: None,
                 out,
                 clean,
+                source_url: self.source_url.as_deref(),
             },
         )
     }
@@ -416,4 +422,82 @@ fn renders_the_documented_template_example() {
         site.read("clusters/nonprod-1/envs/dev/apps/team-network-policies/default/index.md");
     assert!(policies.contains("| depends on | [nonprod-1/dev/team-quotas/default]("));
     assert!(policies.contains("[Back to the inventory](../../../../../../../index.md)"));
+}
+
+/// Points every cluster of the worked example at `url` for both roles.
+fn repository(site: &Site, url: &str) {
+    for cluster in ["mgmt-1", "nonprod-1", "prod-eu-1"] {
+        let revision = if cluster == "prod-eu-1" {
+            "catalog-2026.10.0"
+        } else {
+            "main"
+        };
+        fs::write(
+            site.root.join(format!("clusters/{cluster}/cluster.yaml")),
+            format!(
+                "repo:\n  catalog:\n    url: {url}\n    revision: {revision}\n  platform:\n    url: {url}\n    revision: main\n"
+            ),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn links_repository_files_to_github() {
+    let site = Site::new();
+    repository(&site, "https://github.com/org/gitops.git");
+    fs::write(
+        site.root.join("README.md"),
+        "# GitOps\n\nSee [the design](ARCHITECTURE.md#why), [the clusters](clusters/), \
+         [bootstrap](clusters/mgmt-1/BOOTSTRAP.md) and [nothing](missing.md).\n",
+    )
+    .unwrap();
+    fs::write(site.root.join("ARCHITECTURE.md"), "# Architecture\n").unwrap();
+    site.render(markdown(), LinkStyle::Files).unwrap();
+    let index = site.read("index.md");
+    assert!(
+        index.contains("[the design](https://github.com/org/gitops/blob/main/ARCHITECTURE.md#why)"),
+        "{index}"
+    );
+    assert!(
+        index.contains("[the clusters](https://github.com/org/gitops/tree/main/clusters)"),
+        "{index}"
+    );
+    assert!(
+        index.contains("[bootstrap](clusters/mgmt-1/index.md#bootstrap)"),
+        "{index}"
+    );
+    assert!(index.contains("[nothing](missing.md)"), "{index}");
+}
+
+#[test]
+fn links_catalogue_files_at_the_default_branch_when_clusters_disagree() {
+    let site = Site::new();
+    repository(&site, "https://github.com/org/gitops.git");
+    fs::write(
+        site.root.join("apps/whoami/README.md"),
+        "# whoami\n\nIts [values](values.yaml).\n",
+    )
+    .unwrap();
+    site.render(markdown(), LinkStyle::Files).unwrap();
+    assert!(
+        site.read("catalog/apps/whoami/index.md")
+            .contains("[values](https://github.com/org/gitops/blob/HEAD/apps/whoami/values.yaml)")
+    );
+}
+
+#[test]
+fn links_repository_files_through_a_source_url() {
+    let mut site = Site::new();
+    site.source_url =
+        Some("https://git.example.com/platform/gitops/src/branch/main/{path}".to_owned());
+    fs::write(
+        site.root.join("README.md"),
+        "# GitOps\n\n[Root](clusters/mgmt-1/root.yaml)\n",
+    )
+    .unwrap();
+    site.render(markdown(), LinkStyle::Files).unwrap();
+    assert!(site.read("index.md").contains(
+        "[Root](https://git.example.com/platform/gitops/src/branch/main/clusters/mgmt-1/root.yaml)"
+    ));
 }

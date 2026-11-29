@@ -101,6 +101,9 @@ they test.
   documentation of one place (§11.1): its `README.md`, the Markdown documents
   under `docs/` with their content, and the other files of `docs/` a document
   references through a relative Markdown link, image or HTML `src`.
+- **[`src/docs/forge.rs`](src/docs/forge.rs)** — the forge URL of a
+  repository file: GitHub or GitLab, from the repository and revision the
+  clusters read a role at, or a `--source-url` template.
 - **[`src/docs/site.rs`](src/docs/site.rs)** — `docs site`: it writes the
   Starlight project committed under [`src/docs/site/`](src/docs/site/),
   embedded in the binary, and its `trlctl-site.json`: the title, URL and base,
@@ -330,6 +333,16 @@ site needs no network. The project keeps its settings in `trlctl-site.json`,
 so the files trlctl owns stay free of user values. It does not run `npm`:
 installing dependencies is the user's step, with their registry and their
 Node.js.
+
+**Repository files linked on their forge.** A relative link from a document
+to a file that is not documentation has no target in the output. `render`
+points it at the forge rather than copying the file, which would publish
+configuration as documentation, or dropping the link. The forge comes from the
+clusters' `cluster.yaml`, the only place the layout names its repositories:
+one repository per role across the clusters is required to pick it, and the
+revision is theirs when they agree, `HEAD` otherwise. A link to a file that
+does not exist stays as written, so the site generator's link check catches
+it.
 
 **Provenance as JSON Pointers.** Label keys such as
 `pod-security.kubernetes.io/enforce` hold dots and slashes, which a dotted

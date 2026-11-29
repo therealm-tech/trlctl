@@ -56,6 +56,7 @@ its flag or variable, `trlctl init` fails.
 | `TRLCTL_DOCS_ROUTE_BASE` | `--route-base` | no | — | Route the output directory is served at, e.g. `/layout/`; makes `routes` links root-absolute |
 | `TRLCTL_DOCS_CLEAN` | `--clean` | no | `false` | Empty the output directory before rendering into it |
 | `TRLCTL_DOCS_WATCH` | `--watch` | no | `false` | Render again on every change to the layout or the templates, until Ctrl-C |
+| `TRLCTL_DOCS_SOURCE_URL` | `--source-url` | no | derived from GitHub or GitLab | URL of a repository file, with `{path}` for its path, for links to files that are not documentation |
 | `TRLCTL_DOCS_SITE` | `--site` | no | — | Site `docs site` created, to render its pages as its `trlctl-site.json` says; replaces `--out`, the template and link options, and the layout roots |
 
 ## `docs site`
@@ -66,6 +67,7 @@ its flag or variable, `trlctl init` fails.
 | `TRLCTL_DOCS_SITE_TITLE` | `--title` | no | `GitOps layout` | Title of the site |
 | `TRLCTL_DOCS_SITE_URL` | `--site` | no | — | Public URL the site is served at |
 | `TRLCTL_DOCS_SITE_BASE` | `--base` | no | — | Path the site is served under when not `/` |
+| `TRLCTL_DOCS_SITE_SOURCE_URL` | `--source-url` | no | — | URL of a repository file, with `{path}` for its path, recorded as the site's `sourceUrl` |
 
 ## `docs serve`
 

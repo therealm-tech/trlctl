@@ -112,6 +112,10 @@ struct SiteArgs {
     /// Path the site is served under when not `/`, e.g. `/gitops/` on GitHub Pages
     #[arg(long, env = "TRLCTL_DOCS_SITE_BASE")]
     base: Option<String>,
+
+    /// URL of a repository file, with `{path}` for its path, for a forge other than GitHub or GitLab
+    #[arg(long, env = "TRLCTL_DOCS_SITE_SOURCE_URL", value_parser = source_url)]
+    source_url: Option<String>,
 }
 
 #[derive(Args)]
@@ -163,6 +167,27 @@ struct RenderArgs {
     /// Render again on every change to the layout or the templates, until Ctrl-C
     #[arg(long, env = "TRLCTL_DOCS_WATCH", value_parser = BoolishValueParser::new())]
     watch: bool,
+
+    /// URL of a repository file, with `{path}` for its path in the repository
+    ///
+    /// Links from the documentation to repository files that are not
+    /// documentation point there, e.g.
+    /// `https://git.example.com/org/repo/src/branch/main/{path}`. Without it,
+    /// they point at GitHub or GitLab when every cluster reads the role from
+    /// one repository there.
+    #[arg(long, env = "TRLCTL_DOCS_SOURCE_URL", value_parser = source_url, conflicts_with = "site")]
+    source_url: Option<String>,
+}
+
+fn source_url(value: &str) -> Result<String, String> {
+    if value.contains(trlctl::docs::forge::PATH) {
+        Ok(value.to_owned())
+    } else {
+        Err(format!(
+            "{value:?} has no `{}` for the file's path",
+            trlctl::docs::forge::PATH
+        ))
+    }
 }
 
 #[derive(Args)]
@@ -307,6 +332,7 @@ fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
         title: &args.title,
         site: args.site.as_deref(),
         base: args.base.as_deref(),
+        source_url: args.source_url.as_deref(),
         catalog: &args.layout.catalog,
         platform: &args.layout.platform,
     })?;
@@ -314,7 +340,7 @@ fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
         println!("{}", args.dir.join(file).display());
     }
     eprintln!(
-        "next: cd {} && npm ci && npm run dev (needs Node.js and trlctl on the PATH)",
+        "next: cd {} && npm ci && trlctl docs serve (needs Node.js and trlctl on the PATH)",
         args.dir.display()
     );
     Ok(ExitCode::SUCCESS)
@@ -332,6 +358,7 @@ struct Plan {
     route_base: Option<RouteBase>,
     clean: bool,
     watch: bool,
+    source_url: Option<String>,
     /// What the watch leaves out: the output, or the whole site, where Astro
     /// writes too.
     ignored: PathBuf,
@@ -359,6 +386,7 @@ impl Plan {
             route_base: args.route_base.clone(),
             clean: args.clean,
             watch: args.watch,
+            source_url: args.source_url.clone(),
             ignored: args.out.clone().context("--out is required")?,
         })
     }
@@ -376,6 +404,7 @@ impl Plan {
             route_base: Some(site::LAYOUT_ROUTE.parse().map_err(anyhow::Error::msg)?),
             clean: true,
             watch,
+            source_url: site.source_url,
             ignored: dir.to_owned(),
         })
     }
@@ -395,6 +424,7 @@ impl Plan {
                 route_base: self.route_base.clone(),
                 out: &self.out,
                 clean,
+                source_url: self.source_url.as_deref(),
             },
         )
     }

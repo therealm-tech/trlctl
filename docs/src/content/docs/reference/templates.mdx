@@ -102,7 +102,7 @@ than printing nothing.
 
 | Name | Use | Gives |
 | --- | --- | --- |
-| `markdown` | `{{ doc \| markdown }}` | the document's content, its relative links and images rewritten to work from the current page. `strip_title=true` drops its first level-one heading; `shift=2` lowers its headings by two levels. |
+| `markdown` | `{{ doc \| markdown }}` | the document's content, its relative links and images rewritten to work from the current page, and its links to repository files pointed at the forge ([links to repository files](/guides/docs-render/#links-to-repository-files)). `strip_title=true` drops its first level-one heading; `shift=2` lowers its headings by two levels. |
 | `href` | `{{ doc \| href }}` | the link from the current page to the page of a `docs/` document |
 | `link` | `{{ link("instance", id) }}` | the link from the current page to the page of an `app`, `env`, `cluster` or `instance` by name or id, or `link("index")` |
 | `node_id` | `{{ id \| node_id }}` | the id with every character but letters and digits replaced by `_`, for a Mermaid node |

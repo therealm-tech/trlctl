@@ -65,6 +65,33 @@ trailing `/` is added; it needs the `routes` style. Links to images and other
 files stay relative to the file in every case, as site generators resolve
 them.
 
+## Links to repository files
+
+A `README.md` or a page of `docs/` often links to files of the repository
+that are not documentation: `ARCHITECTURE.md`, a `root.yaml`, a manifest.
+They have no page in the output, so `render` points them at the repository's
+forge, at the revision the clusters read the layout at, or `HEAD` when the
+clusters read different revisions:
+
+| Forge | A file | A directory |
+| --- | --- | --- |
+| GitHub | `https://github.com/<org>/<repo>/blob/<revision>/<path>` | `…/tree/<revision>/<path>` |
+| GitLab | `https://<host>/<group>/<repo>/-/blob/<revision>/<path>` | `…/-/tree/<revision>/<path>` |
+
+The forge is read from the clusters' `cluster.yaml`, for each role: when every
+cluster reads the role from one repository on GitHub, or on a host with a
+`gitlab` label. Any other forge, or clusters that read a role from different
+repositories, needs `--source-url`, a URL with `{path}` for the file's path in
+the repository:
+
+```sh
+trlctl docs render --out docs/layout --source-url 'https://git.example.com/org/gitops/src/branch/main/{path}'
+```
+
+A link to `clusters/<cluster>/BOOTSTRAP.md` points at the cluster's page,
+which shows it. A link to a file that does not exist stays as it is, so a
+site generator's link check reports it.
+
 ## The output directory
 
 `render` refuses an output directory that is not empty, which would mix
