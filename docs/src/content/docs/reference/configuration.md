@@ -57,6 +57,15 @@ its flag or variable, `trlctl init` fails.
 | `TRLCTL_DOCS_CLEAN` | `--clean` | no | `false` | Empty the output directory before rendering into it |
 | `TRLCTL_DOCS_WATCH` | `--watch` | no | `false` | Render again on every change to the layout or the templates, until Ctrl-C |
 
+## `docs site`
+
+| Variable | Flag | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `TRLCTL_DOCS_SITE_DIR` | `<DIR>` | yes | — | Directory to create the site in; must be empty or missing |
+| `TRLCTL_DOCS_SITE_TITLE` | `--title` | no | `GitOps layout` | Title of the site |
+| `TRLCTL_DOCS_SITE_URL` | `--site` | no | — | Public URL the site is served at |
+| `TRLCTL_DOCS_SITE_BASE` | `--base` | no | — | Path the site is served under when not `/` |
+
 ## Exit status
 
 | Status | Meaning |

@@ -96,6 +96,26 @@ A new rule comes with a test that breaks it in the fixture; a fix comes with
 a test that reproduces the bug. When the specification's worked example
 changes, copy it into `tests/fixtures/example/` again.
 
+## The site `docs site` creates
+
+`trlctl docs site` writes the Starlight project committed under
+[`src/docs/site/`](src/docs/site/), embedded in the binary. Its
+`package.json` names the layout roots with `__CATALOG__` and
+`__PLATFORM__`, which `docs site` replaces; keep them there. Renovate bumps
+its dependencies with the documentation site's. After changing it, or a
+dependency in it, refresh its lockfile and check that the project builds on
+the worked example:
+
+```sh
+npm --prefix src/docs/site install
+task site:test
+```
+
+`task site:test` creates the site for a copy of
+[`tests/fixtures/example/`](tests/fixtures/example/), installs it with
+`npm ci` and builds it, link validation included; the `site-test` job of
+`quality.yaml` runs it.
+
 ## Writing the documentation
 
 The user documentation is a [Starlight](https://starlight.astro.build) site in

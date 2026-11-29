@@ -101,6 +101,11 @@ they test.
   documentation of one place (§11.1): its `README.md`, the Markdown documents
   under `docs/` with their content, and the other files of `docs/` a document
   references through a relative Markdown link, image or HTML `src`.
+- **[`src/docs/site.rs`](src/docs/site.rs)** — `docs site`: it writes the
+  Starlight project committed under [`src/docs/site/`](src/docs/site/),
+  embedded in the binary, with the layout roots relative to the new
+  directory in its `render` script and the title, URL and base in
+  `trlctl-site.json`.
 - **[`src/docs/render.rs`](src/docs/render.rs)** — `docs render`: it plans a
   page per place and per `docs/` document, renders each with the template of
   its kind through MiniJinja, rewrites the relative links of the documents it
@@ -298,6 +303,15 @@ files of a directory that was not empty. `SIGINT` and `SIGTERM` let the
 render under way finish, then exit with `0`. The watcher ignores the output
 directory, which may sit inside a layout root, so a render never triggers
 another.
+
+**A site project embedded, not generated.** `docs site` writes a project
+committed in this repository, lockfile included, rather than one assembled at
+run time: what it creates is exactly what `task site:test` builds in CI,
+Renovate keeps its versions current like any other dependency, and creating a
+site needs no network. The project keeps its settings in `trlctl-site.json`,
+so the files trlctl owns stay free of user values. It does not run `npm`:
+installing dependencies is the user's step, with their registry and their
+Node.js.
 
 **Provenance as JSON Pointers.** Label keys such as
 `pod-security.kubernetes.io/enforce` hold dots and slashes, which a dotted

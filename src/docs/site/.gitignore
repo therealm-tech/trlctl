@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.astro/
+# Rendered from the layout by `npm run render`.
+src/content/docs/layout/

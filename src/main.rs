@@ -12,6 +12,7 @@ use trlctl::SPEC_VERSION;
 use trlctl::docs::export::{InvalidLayout, export};
 use trlctl::docs::model::Export;
 use trlctl::docs::render::{self, LinkStyle, Preset, RouteBase, Templates};
+use trlctl::docs::site;
 use trlctl::docs::watch::watch;
 use trlctl::init::{self, Prompt, Scope};
 use trlctl::validate::{Finding, Severity, validate};
@@ -70,6 +71,30 @@ enum DocsCommand {
     Export(LayoutArgs),
     /// Render the layout's documentation into a directory, from a preset or your templates
     Render(RenderArgs),
+    /// Create a Starlight site that renders the layout's documentation
+    Site(SiteArgs),
+}
+
+#[derive(Args)]
+struct SiteArgs {
+    #[command(flatten)]
+    layout: LayoutArgs,
+
+    /// Directory to create the site in; must be empty or missing
+    #[arg(env = "TRLCTL_DOCS_SITE_DIR")]
+    dir: PathBuf,
+
+    /// Title of the site
+    #[arg(long, env = "TRLCTL_DOCS_SITE_TITLE", default_value = "GitOps layout")]
+    title: String,
+
+    /// Public URL the site is served at, e.g. `https://docs.example.com`
+    #[arg(long, env = "TRLCTL_DOCS_SITE_URL")]
+    site: Option<String>,
+
+    /// Path the site is served under when not `/`, e.g. `/gitops/` on GitHub Pages
+    #[arg(long, env = "TRLCTL_DOCS_SITE_BASE")]
+    base: Option<String>,
 }
 
 #[derive(Args)]
@@ -186,6 +211,7 @@ fn main() -> ExitCode {
         Command::Validate(args) => run_validate(&args),
         Command::Docs(DocsCommand::Export(args)) => run_docs_export(&args),
         Command::Docs(DocsCommand::Render(args)) => run_docs_render(&args),
+        Command::Docs(DocsCommand::Site(args)) => run_docs_site(&args),
     };
     result.unwrap_or_else(|error| {
         eprintln!("error: {error:#}");
@@ -243,6 +269,25 @@ fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {
         println!("{}", serde_json::to_string_pretty(&model)?);
         Ok(())
     })
+}
+
+fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
+    let written = site::scaffold(&site::Options {
+        dir: &args.dir,
+        title: &args.title,
+        site: args.site.as_deref(),
+        base: args.base.as_deref(),
+        catalog: &args.layout.catalog,
+        platform: &args.layout.platform,
+    })?;
+    for file in written {
+        println!("{}", args.dir.join(file).display());
+    }
+    eprintln!(
+        "next: cd {} && npm ci && npm run dev (needs Node.js and trlctl on the PATH)",
+        args.dir.display()
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_docs_render(args: &RenderArgs) -> Result<ExitCode> {
