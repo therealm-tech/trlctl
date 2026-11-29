@@ -44,6 +44,7 @@ impl Site {
                 platform: &self.root,
                 templates,
                 link_style: style,
+                route_base: None,
                 out,
                 clean,
             },
@@ -151,6 +152,61 @@ fn writes_starlight_frontmatter_and_route_links() {
     let doc = site.read("catalog/apps/whoami/docs/troubleshooting.md");
     assert!(doc.starts_with("---\ntitle: \"Troubleshooting whoami\"\n---\n"));
     assert!(!doc.contains("# Troubleshooting whoami"));
+}
+
+#[test]
+fn writes_absolute_route_links_under_a_route_base() {
+    let site = Site::new();
+    let docs = site.root.join("apps/whoami/docs");
+    fs::create_dir_all(docs.join("img")).unwrap();
+    fs::write(docs.join("img/flow.png"), "png").unwrap();
+    fs::write(
+        docs.join("troubleshooting.md"),
+        "# Troubleshooting whoami\n\nBack to [whoami](../README.md).\n\n![flow](img/flow.png)\n",
+    )
+    .unwrap();
+    cargo_bin_cmd!("trlctl")
+        .args(["docs", "render", "--preset", "starlight", "--catalog"])
+        .arg(&site.root)
+        .arg("--platform")
+        .arg(&site.root)
+        .arg("--out")
+        .arg(site.out())
+        .env("TRLCTL_DOCS_ROUTE_BASE", "/layout")
+        .assert()
+        .success();
+    let page = site.read(WHOAMI_PROD);
+    assert!(page.contains("[prod-eu-1](/layout/clusters/prod-eu-1/)"));
+    assert!(page.contains("[troubleshooting](/layout/catalog/apps/whoami/docs/troubleshooting/)"));
+    let doc = site.read("catalog/apps/whoami/docs/troubleshooting.md");
+    assert!(doc.contains("[whoami](/layout/catalog/apps/whoami/)"));
+    assert!(doc.contains("![flow](img/flow.png)"));
+}
+
+#[test]
+fn refuses_a_route_base_with_links_to_files() {
+    let site = Site::new();
+    let templates = site.dir.path().join("templates");
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(templates.join("index.md.j2"), "# {{ page.title }}\n").unwrap();
+    let render = |extra: &[&std::ffi::OsStr]| {
+        cargo_bin_cmd!("trlctl")
+            .args(["docs", "render", "--route-base", "/layout/", "--catalog"])
+            .arg(&site.root)
+            .arg("--platform")
+            .arg(&site.root)
+            .arg("--out")
+            .arg(site.out())
+            .args(extra)
+            .assert()
+            .code(2)
+            .stderr(predicates::str::contains(
+                "--route-base needs the routes link style",
+            ));
+    };
+    render(&["--link-style".as_ref(), "files".as_ref()]);
+    render(&["--templates".as_ref(), templates.as_os_str()]);
+    assert!(!site.out().exists());
 }
 
 #[test]

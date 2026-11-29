@@ -278,8 +278,10 @@ listed by path, for a renderer to copy.
 **Links rewritten, not kept.** An instance page stacks the `README.md` of four
 levels, written in four directories: their relative links only work once
 rewritten for the page that shows them. Links to pages follow `--link-style`,
-since a site generator serves `envs/dev/index.md` at `envs/dev/`; links to
-images stay relative to the file, which is how site generators resolve them.
+since a site generator serves `envs/dev/index.md` at `envs/dev/`, and are
+root-absolute under `--route-base` when one is given, since link validators
+such as Starlight's reject relative routes; links to images stay relative to
+the file, which is how site generators resolve them.
 
 **A refused output rather than an overwritten one.** Rendering into a
 directory that holds other files would mix stale pages with new ones, so a
