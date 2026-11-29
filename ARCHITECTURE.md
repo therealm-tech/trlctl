@@ -101,6 +101,13 @@ they test.
   documentation of one place (§11.1): its `README.md`, the Markdown documents
   under `docs/` with their content, and the other files of `docs/` a document
   references through a relative Markdown link, image or HTML `src`.
+- **[`src/docs/render.rs`](src/docs/render.rs)** — `docs render`: it plans a
+  page per place and per `docs/` document, renders each with the template of
+  its kind through MiniJinja, rewrites the relative links of the documents it
+  embeds, and copies the files they reference. The presets are templates under
+  [`src/docs/presets/`](src/docs/presets/), embedded in the binary; the
+  Starlight ones extend the Markdown ones, adding the frontmatter and dropping
+  the heading Starlight writes itself.
 - **[`src/urls.rs`](src/urls.rs)** — URL forms: a Git repository URL, a Helm
   chart repository or OCI registry, the `https://` form of a remote, and the
   normalised form two URLs of one repository share.
@@ -201,6 +208,18 @@ of its four levels. Once an env's instances on a cluster are known, their
 `dependencies` resolve to instance ids; the dependents and the graph follow
 from those. The catalogue, env and cluster indexes only list instance ids.
 
+### `docs render`
+
+`render` takes the model of `export`, then plans its output before writing
+anything: the path of every page, and of every document and asset by its
+place in the layout. The platform's files keep their paths and the
+catalogue's go under `catalog/`, so the relative links between a place's
+`README.md` and its `docs/` stay valid. It then checks the output directory,
+empties it when `--clean` is set, renders the pages and copies the assets.
+The `markdown` filter rewrites a link of an embedded document by resolving it
+in the layout, finding where that file landed, and linking there from the
+current page; a link to a file outside the documentation stays as it is.
+
 ## Design decisions
 
 **Errors and warnings.** An error is a rule of the specification broken, and
@@ -251,6 +270,19 @@ designating no instance has no edge. Warnings do not stop it.
 cannot read files, and a documentation site can load the whole layout from
 one JSON document. Only Markdown is embedded; the other files of `docs/` are
 listed by path, for a renderer to copy.
+
+**Links rewritten, not kept.** An instance page stacks the `README.md` of four
+levels, written in four directories: their relative links only work once
+rewritten for the page that shows them. Links to pages follow `--link-style`,
+since a site generator serves `envs/dev/index.md` at `envs/dev/`; links to
+images stay relative to the file, which is how site generators resolve them.
+
+**A refused output rather than an overwritten one.** Rendering into a
+directory that holds other files would mix stale pages with new ones, so a
+non-empty output needs `--clean`, which empties it first. An output that holds
+a layout root, or sits where the layout reads files, is refused even with
+`--clean`: the first would delete the layout, the second would feed rendered
+pages back into its documentation.
 
 **Provenance as JSON Pointers.** Label keys such as
 `pod-security.kubernetes.io/enforce` hold dots and slashes, which a dotted

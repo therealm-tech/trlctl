@@ -1,0 +1,24 @@
+{% block frontmatter %}{% endblock %}
+{% block heading %}
+# {{ page.title }}
+
+{% endblock %}
+{% if app.documentation.readme %}
+{{ app.documentation.readme | markdown(strip_title=true) }}
+
+{% endif %}
+{% if app.documentation.docs %}
+## Documentation
+
+{% for item in app.documentation.docs %}
+- [{{ item.title }}]({{ item | href }})
+{% endfor %}
+
+{% endif %}
+## Instances
+
+{% for id in app.instances %}
+- [{{ id }}]({{ link("instance", id) }})
+{% else %}
+`{{ app.name }}` has no instance.
+{% endfor %}

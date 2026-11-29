@@ -10,6 +10,8 @@ use tracing_subscriber::EnvFilter;
 
 use trlctl::SPEC_VERSION;
 use trlctl::docs::export::{InvalidLayout, export};
+use trlctl::docs::model::Export;
+use trlctl::docs::render::{self, LinkStyle, Preset, Templates};
 use trlctl::init::{self, Prompt, Scope};
 use trlctl::validate::{Finding, Severity, validate};
 
@@ -65,6 +67,34 @@ enum Command {
 enum DocsCommand {
     /// Print the resolved layout as JSON, for documentation templates
     Export(LayoutArgs),
+    /// Render the layout's documentation into a directory, from a preset or your templates
+    Render(RenderArgs),
+}
+
+#[derive(Args)]
+struct RenderArgs {
+    #[command(flatten)]
+    layout: LayoutArgs,
+
+    /// Directory to render into; must be empty unless `--clean` is set
+    #[arg(long, env = "TRLCTL_DOCS_OUT")]
+    out: PathBuf,
+
+    /// Builtin templates to render with
+    #[arg(long, env = "TRLCTL_DOCS_PRESET", value_enum, default_value_t = Preset::Markdown, conflicts_with = "templates")]
+    preset: Preset,
+
+    /// Directory of your own templates, `<kind>.<extension>.j2`, in place of a preset
+    #[arg(long, env = "TRLCTL_DOCS_TEMPLATES")]
+    templates: Option<PathBuf>,
+
+    /// How links between pages are written; defaults to the preset's, `files` with `--templates`
+    #[arg(long, env = "TRLCTL_DOCS_LINK_STYLE", value_enum)]
+    link_style: Option<LinkStyle>,
+
+    /// Empty the output directory before rendering into it
+    #[arg(long, env = "TRLCTL_DOCS_CLEAN", value_parser = BoolishValueParser::new())]
+    clean: bool,
 }
 
 #[derive(Args)]
@@ -141,6 +171,7 @@ fn main() -> ExitCode {
         Command::Init(args) => run_init(args),
         Command::Validate(args) => run_validate(&args),
         Command::Docs(DocsCommand::Export(args)) => run_docs_export(&args),
+        Command::Docs(DocsCommand::Render(args)) => run_docs_render(args),
     };
     result.unwrap_or_else(|error| {
         eprintln!("error: {error:#}");
@@ -194,11 +225,40 @@ fn run_validate(args: &ValidateArgs) -> Result<ExitCode> {
 }
 
 fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {
-    match export(&args.catalog, &args.platform) {
-        Ok(model) => {
-            println!("{}", serde_json::to_string_pretty(&model)?);
-            Ok(ExitCode::SUCCESS)
+    with_model(args, |model| {
+        println!("{}", serde_json::to_string_pretty(&model)?);
+        Ok(())
+    })
+}
+
+fn run_docs_render(args: RenderArgs) -> Result<ExitCode> {
+    let (templates, default_style) = match args.templates {
+        Some(dir) => (Templates::Dir(dir), LinkStyle::Files),
+        None => (Templates::Preset(args.preset), args.preset.link_style()),
+    };
+    let layout = &args.layout;
+    let out = args.out;
+    with_model(layout, |model| {
+        let options = render::Options {
+            catalog: &layout.catalog,
+            platform: &layout.platform,
+            templates,
+            link_style: args.link_style.unwrap_or(default_style),
+            out: &out,
+            clean: args.clean,
+        };
+        for file in render::render(&model, &options)? {
+            println!("{}", out.join(file).display());
         }
+        Ok(())
+    })
+}
+
+/// Runs `f` on the layout's model, or prints its violations on stderr and
+/// exits with `EXIT_VIOLATIONS` when it has none.
+fn with_model(args: &LayoutArgs, f: impl FnOnce(Export) -> Result<()>) -> Result<ExitCode> {
+    match export(&args.catalog, &args.platform) {
+        Ok(model) => f(model).map(|()| ExitCode::SUCCESS),
         Err(error) => match error.downcast::<InvalidLayout>() {
             Ok(InvalidLayout(findings)) => {
                 print_human(&findings, &mut io::stderr());

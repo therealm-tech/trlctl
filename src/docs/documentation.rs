@@ -9,8 +9,9 @@ use super::model::{Document, Documentation};
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir, is_file, relative, unreadable};
 
-/// Markdown link and image targets, and HTML `src` attributes.
-static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
+/// Markdown link and image targets, and HTML `src` attributes: group 1 or 2
+/// is the target.
+pub(super) static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"\]\(\s*<?([^)\s>]+)>?|<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']"#)
         .expect("valid regex")
 });

@@ -1,0 +1,1039 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::{Context, Result, bail};
+use minijinja::syntax::SyntaxConfig;
+use minijinja::value::{Kwargs, Serde, Value as Template};
+use minijinja::{Environment, Error, ErrorKind, State, UndefinedBehavior};
+use regex::Captures;
+use serde_json::{Map, Value};
+use tracing::debug;
+
+use super::documentation::REFERENCE;
+use super::model::Export;
+use crate::validate::source::normalise;
+use crate::validate::{entries, is_dir, relative, unreadable};
+
+/// The page kinds a template set may define, as `<kind>.<extension>.j2`.
+const KINDS: [&str; 6] = ["index", "app", "env", "cluster", "instance", "doc"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Preset {
+    /// Markdown to browse on GitHub, with Mermaid diagrams
+    Markdown,
+    /// Markdown pages with Starlight frontmatter
+    Starlight,
+}
+
+/// How links between rendered files are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum LinkStyle {
+    /// Relative paths to the rendered files, as GitHub and most viewers resolve them
+    Files,
+    /// Relative routes, `../envs/dev/` for `envs/dev/index.md`, as a site generator such as Starlight serves them
+    Routes,
+}
+
+impl Preset {
+    /// The link style the preset's target resolves.
+    #[must_use]
+    pub fn link_style(self) -> LinkStyle {
+        match self {
+            Self::Markdown => LinkStyle::Files,
+            Self::Starlight => LinkStyle::Routes,
+        }
+    }
+}
+
+/// Where the templates come from: a builtin preset, or a directory of
+/// `<kind>.<extension>.j2` files.
+pub enum Templates {
+    Preset(Preset),
+    Dir(PathBuf),
+}
+
+pub struct Options<'a> {
+    pub catalog: &'a Path,
+    pub platform: &'a Path,
+    pub templates: Templates,
+    pub link_style: LinkStyle,
+    pub out: &'a Path,
+    /// Empty `out` before rendering into it.
+    pub clean: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Role {
+    Catalog,
+    Platform,
+}
+
+/// What rendering needs to place pages and rewrite links, shared with the
+/// template filters.
+struct Site {
+    style: LinkStyle,
+    /// Page output paths, by kind and name.
+    pages: BTreeMap<(String, String), String>,
+    /// Output paths of the places that have a page, by role and layout directory.
+    place_pages: BTreeMap<(Role, String), String>,
+    /// Output paths of the `docs/` documents, by role and layout path.
+    docs: BTreeMap<(Role, String), String>,
+    /// Output paths of the `docs/` assets, by role and layout path.
+    assets: BTreeMap<(Role, String), String>,
+}
+
+struct Page {
+    kind: &'static str,
+    output: String,
+    context: Map<String, Value>,
+}
+
+/// Renders the documentation of `model` into `options.out`, and returns the
+/// files written, relative to it.
+///
+/// # Errors
+///
+/// When `out` is not empty and `clean` is not set, when it holds a layout
+/// root or sits where the layout reads files, when a template is invalid or
+/// fails to render, or when a file cannot be read or written.
+pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
+    let sources = template_sources(&options.templates)?;
+    let extensions = extensions(&sources)?;
+    check_out(options)?;
+    let mut json = serde_json::to_value(model)?;
+    let mut site = Site {
+        style: options.link_style,
+        pages: BTreeMap::new(),
+        place_pages: BTreeMap::new(),
+        docs: BTreeMap::new(),
+        assets: BTreeMap::new(),
+    };
+    plan_documentation(&mut json, &extensions, &mut site);
+    let pages = plan_pages(&json, &extensions, &mut site);
+    let site = Arc::new(site);
+    let env = environment(&sources, &site)?;
+    prepare_out(options)?;
+    let mut written = Vec::new();
+    let model = Template::from(Serde(&json));
+    for page in pages {
+        let name = sources.page_template(page.kind);
+        let content = match name {
+            Some(name) => {
+                let page_context = Template::from(Serde(&page.context));
+                let ctx = minijinja::context! { model => model.clone(), ..page_context };
+                env.get_template(&name)?
+                    .render(ctx)
+                    .with_context(|| format!("cannot render {} with {name}", page.output))?
+            }
+            None if page.kind == "doc" => passthrough(&page, &site)?,
+            None => continue,
+        };
+        write(options.out, &page.output, &content)?;
+        written.push(PathBuf::from(&page.output));
+    }
+    for ((role, path), output) in &site.assets {
+        let root = match role {
+            Role::Catalog => options.catalog,
+            Role::Platform => options.platform,
+        };
+        let target = options.out.join(output);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).with_context(|| unwritable(parent))?;
+        }
+        fs::copy(root.join(path), &target).with_context(|| unwritable(&target))?;
+        written.push(PathBuf::from(output));
+    }
+    written.sort();
+    debug!(count = written.len(), out = %options.out.display(), "documentation rendered");
+    Ok(written)
+}
+
+/// The template sources, by name, and which one renders each kind of page.
+struct Sources {
+    templates: Vec<(String, String)>,
+    /// The template of each kind, by kind.
+    kinds: BTreeMap<String, String>,
+}
+
+impl Sources {
+    fn page_template(&self, kind: &str) -> Option<String> {
+        self.kinds.get(kind).cloned()
+    }
+}
+
+fn template_sources(templates: &Templates) -> Result<Sources> {
+    match templates {
+        Templates::Preset(preset) => Ok(preset_sources(*preset)),
+        Templates::Dir(dir) => dir_sources(dir),
+    }
+}
+
+fn preset_sources(preset: Preset) -> Sources {
+    macro_rules! embedded {
+        ($($path:literal),* $(,)?) => {
+            vec![$(($path.to_owned(), include_str!(concat!("presets/", $path)).to_owned())),*]
+        };
+    }
+    let templates = embedded![
+        "markdown/index.md.j2",
+        "markdown/app.md.j2",
+        "markdown/env.md.j2",
+        "markdown/cluster.md.j2",
+        "markdown/instance.md.j2",
+        "starlight/index.md.j2",
+        "starlight/app.md.j2",
+        "starlight/env.md.j2",
+        "starlight/cluster.md.j2",
+        "starlight/instance.md.j2",
+        "starlight/doc.md.j2",
+    ];
+    let prefix = match preset {
+        Preset::Markdown => "markdown/",
+        Preset::Starlight => "starlight/",
+    };
+    let kinds = templates
+        .iter()
+        .filter_map(|(name, _)| {
+            let kind = name.strip_prefix(prefix)?.split('.').next()?;
+            KINDS
+                .contains(&kind)
+                .then(|| (kind.to_owned(), name.clone()))
+        })
+        .collect();
+    Sources { templates, kinds }
+}
+
+/// Every `*.j2` file under `dir`, named by its path relative to it, so that
+/// templates can include and extend one another. Only those directly in
+/// `dir` and named after a kind render pages.
+fn dir_sources(dir: &Path) -> Result<Sources> {
+    if !is_dir(dir)? {
+        bail!("{} is not a directory", dir.display());
+    }
+    let mut templates = Vec::new();
+    collect_templates(dir, dir, &mut templates)?;
+    let mut kinds = BTreeMap::new();
+    for (name, _) in &templates {
+        if name.contains('/') {
+            continue;
+        }
+        let kind = name.split('.').next().unwrap_or_default();
+        if KINDS.contains(&kind)
+            && let Some(previous) = kinds.insert(kind.to_owned(), name.clone())
+        {
+            bail!("two templates render the {kind} pages: {previous} and {name}");
+        }
+    }
+    if kinds.is_empty() {
+        bail!(
+            "{} holds no page template: expected one of {}, as `<kind>.<extension>.j2`",
+            dir.display(),
+            KINDS.join(", ")
+        );
+    }
+    Ok(Sources { templates, kinds })
+}
+
+fn collect_templates(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Result<()> {
+    for entry in entries(dir)? {
+        let path = entry.path();
+        if is_dir(&path)? {
+            collect_templates(root, &path, out)?;
+        } else if path.extension().is_some_and(|ext| ext == "j2") {
+            let source = fs::read_to_string(&path).with_context(|| unreadable(&path))?;
+            out.push((relative(root, &path), source));
+        }
+    }
+    out.sort();
+    Ok(())
+}
+
+/// The output extension of each kind: the part of its template name
+/// between the kind and `.j2`. Documents without a template stay `.md`.
+fn extensions(sources: &Sources) -> Result<BTreeMap<String, String>> {
+    let mut extensions = BTreeMap::new();
+    for (kind, name) in &sources.kinds {
+        let file = name.rsplit('/').next().unwrap_or(name);
+        let ext = file
+            .strip_prefix(&format!("{kind}."))
+            .and_then(|rest| rest.strip_suffix(".j2"))
+            .filter(|ext| !ext.is_empty() && !ext.contains('/'))
+            .with_context(|| format!("template {name} has no output extension, as {kind}.md.j2"))?;
+        extensions.insert(kind.clone(), ext.to_owned());
+    }
+    extensions
+        .entry("doc".to_owned())
+        .or_insert_with(|| "md".to_owned());
+    Ok(extensions)
+}
+
+/// Refuses an `out` that would destroy or feed the layout: one holding a
+/// layout root, or inside a directory the layout reads.
+fn check_out(options: &Options) -> Result<()> {
+    let out = absolute(options.out)?;
+    for root in [options.catalog, options.platform] {
+        let root = absolute(root)?;
+        if root.starts_with(&out) {
+            bail!(
+                "{} holds the layout root {}: render the documentation elsewhere",
+                options.out.display(),
+                root.display()
+            );
+        }
+        for read in ["apps", "lib", "envs", "clusters", "docs"] {
+            if out.starts_with(root.join(read)) {
+                bail!(
+                    "{} is inside {}, which the layout reads: render the documentation elsewhere",
+                    options.out.display(),
+                    root.join(read).display()
+                );
+            }
+        }
+    }
+    if is_dir(options.out)? && !entries(options.out)?.is_empty() && !options.clean {
+        bail!(
+            "{} is not empty: pass --clean to empty it before rendering",
+            options.out.display()
+        );
+    }
+    Ok(())
+}
+
+fn absolute(path: &Path) -> Result<PathBuf> {
+    let path = if path.is_absolute() {
+        path.to_owned()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    Ok(normalise(&path))
+}
+
+fn prepare_out(options: &Options) -> Result<()> {
+    if options.clean && is_dir(options.out)? {
+        for entry in entries(options.out)? {
+            let path = entry.path();
+            if is_dir(&path)? {
+                fs::remove_dir_all(&path).with_context(|| unwritable(&path))?;
+            } else {
+                fs::remove_file(&path).with_context(|| unwritable(&path))?;
+            }
+        }
+    }
+    fs::create_dir_all(options.out).with_context(|| unwritable(options.out))
+}
+
+fn write(out: &Path, output: &str, content: &str) -> Result<()> {
+    let path = out.join(output);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).with_context(|| unwritable(parent))?;
+    }
+    fs::write(&path, content).with_context(|| unwritable(&path))
+}
+
+fn unwritable(path: &Path) -> String {
+    format!("cannot write {}", path.display())
+}
+
+/// Where a file of the layout lands in the output: the platform as it is,
+/// the catalogue under `catalog/`.
+fn mirror(role: Role, path: &str) -> String {
+    match role {
+        Role::Catalog => format!("catalog/{path}"),
+        Role::Platform => path.to_owned(),
+    }
+}
+
+fn with_extension(path: &str, ext: &str) -> String {
+    match path.rsplit_once('.') {
+        Some((stem, _)) if !stem.ends_with('/') => format!("{stem}.{ext}"),
+        _ => format!("{path}.{ext}"),
+    }
+}
+
+/// Annotates every document of the model with its `role`, its `title` and
+/// the `output` path of its page, and records the documents and assets.
+fn plan_documentation(json: &mut Value, extensions: &BTreeMap<String, String>, site: &mut Site) {
+    let doc_ext = &extensions["doc"];
+    let mut visit = |documentation: &mut Value, role: Role| {
+        annotate_documentation(documentation, role, doc_ext, site);
+    };
+    if let Some(documentation) = json.pointer_mut("/catalog/documentation") {
+        visit(documentation, Role::Catalog);
+    }
+    for app in members(json, "/catalog/apps") {
+        if let Some(documentation) = app.get_mut("documentation") {
+            visit(documentation, Role::Catalog);
+        }
+    }
+    if let Some(documentation) = json.pointer_mut("/platform/documentation") {
+        visit(documentation, Role::Platform);
+    }
+    for env in members(json, "/platform/envs") {
+        if let Some(documentation) = env.get_mut("documentation") {
+            visit(documentation, Role::Platform);
+        }
+    }
+    for cluster in members(json, "/platform/clusters") {
+        if let Some(documentation) = cluster.get_mut("documentation") {
+            visit(documentation, Role::Platform);
+        }
+        if let Some(bootstrap) = cluster.get_mut("bootstrap") {
+            annotate_document(bootstrap, Role::Platform, None);
+        }
+        for env in members_of(cluster.get_mut("envs")) {
+            if let Some(documentation) = env.get_mut("documentation") {
+                visit(documentation, Role::Platform);
+            }
+        }
+    }
+    for instance in members(json, "/instances") {
+        for level in instance
+            .get_mut("documentation")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            let role = if level.get("level").and_then(Value::as_str) == Some("catalogue") {
+                Role::Catalog
+            } else {
+                Role::Platform
+            };
+            if let Some(documentation) = level.get_mut("documentation") {
+                visit(documentation, role);
+            }
+        }
+    }
+}
+
+fn members<'a>(json: &'a mut Value, pointer: &str) -> impl Iterator<Item = &'a mut Value> {
+    members_of(json.pointer_mut(pointer))
+}
+
+fn members_of(value: Option<&mut Value>) -> impl Iterator<Item = &mut Value> {
+    value
+        .and_then(Value::as_object_mut)
+        .into_iter()
+        .flat_map(|object| object.values_mut())
+}
+
+fn annotate_documentation(documentation: &mut Value, role: Role, doc_ext: &str, site: &mut Site) {
+    if let Some(readme) = documentation.get_mut("readme") {
+        annotate_document(readme, role, None);
+    }
+    for doc in documentation
+        .get_mut("docs")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let Some(path) = doc
+            .get("path")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+        else {
+            continue;
+        };
+        let output = with_extension(&mirror(role, &path), doc_ext);
+        site.docs.insert((role, path), output.clone());
+        annotate_document(doc, role, Some(output));
+    }
+    for asset in documentation
+        .get("assets")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        site.assets
+            .insert((role, asset.to_owned()), mirror(role, asset));
+    }
+}
+
+fn annotate_document(doc: &mut Value, role: Role, output: Option<String>) {
+    let Some(object) = doc.as_object_mut() else {
+        return;
+    };
+    let content = object
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let title = first_heading(content).or_else(|| {
+        object
+            .get("path")
+            .and_then(Value::as_str)
+            .and_then(|path| Path::new(path).file_stem())
+            .map(|stem| stem.to_string_lossy().into_owned())
+    });
+    let role = match role {
+        Role::Catalog => "catalog",
+        Role::Platform => "platform",
+    };
+    object.insert("role".to_owned(), Value::from(role));
+    object.insert("title".to_owned(), title.map_or(Value::Null, Value::from));
+    object.insert("output".to_owned(), output.map_or(Value::Null, Value::from));
+}
+
+/// The text of the first level-one ATX heading outside code fences.
+fn first_heading(content: &str) -> Option<String> {
+    let mut fenced = false;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+        } else if !fenced && let Some(title) = trimmed.strip_prefix("# ") {
+            return Some(title.trim().to_owned());
+        }
+    }
+    None
+}
+
+/// Collects the pages to render and records where each lands.
+struct Planner<'a> {
+    extensions: &'a BTreeMap<String, String>,
+    site: &'a mut Site,
+    pages: Vec<Page>,
+}
+
+impl Planner<'_> {
+    /// Plans the page of `kind` named `name` at `dir`, unless no template
+    /// renders that kind; `place` is the layout directory it documents.
+    fn add(
+        &mut self,
+        kind: &'static str,
+        name: &str,
+        dir: &str,
+        place: (Role, String),
+        title: String,
+        object: Option<(&str, Value)>,
+    ) {
+        let Some(ext) = self.extensions.get(kind) else {
+            return;
+        };
+        let output = if dir.is_empty() {
+            format!("index.{ext}")
+        } else {
+            format!("{dir}/index.{ext}")
+        };
+        self.site
+            .pages
+            .insert((kind.to_owned(), name.to_owned()), output.clone());
+        self.site.place_pages.insert(place, output.clone());
+        let mut context = page_context(kind, &output, Value::from(title));
+        if let Some((key, value)) = object {
+            context.insert(key.to_owned(), value);
+        }
+        self.pages.push(Page {
+            kind,
+            output,
+            context,
+        });
+    }
+}
+
+fn page_context(kind: &str, output: &str, title: Value) -> Map<String, Value> {
+    let mut page = Map::new();
+    page.insert("kind".to_owned(), Value::from(kind));
+    page.insert("output".to_owned(), Value::from(output));
+    page.insert("title".to_owned(), title);
+    let mut context = Map::new();
+    context.insert("page".to_owned(), Value::Object(page));
+    context
+}
+
+/// The title of a place's page: its `README.md`'s first heading, if any.
+fn readme_title(documentation: Option<&Value>) -> Option<String> {
+    documentation
+        .and_then(|d| d.pointer("/readme/title"))
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned)
+}
+
+fn plan_pages(json: &Value, extensions: &BTreeMap<String, String>, site: &mut Site) -> Vec<Page> {
+    let mut planner = Planner {
+        extensions,
+        site,
+        pages: Vec::new(),
+    };
+    let index_title = readme_title(json.pointer("/platform/documentation"))
+        .unwrap_or_else(|| "GitOps layout".to_owned());
+    planner.add(
+        "index",
+        "",
+        "",
+        (Role::Platform, String::new()),
+        index_title,
+        None,
+    );
+    for (kind, pointer, prefix, role, layout_prefix) in [
+        (
+            "app",
+            "/catalog/apps",
+            "catalog/apps",
+            Role::Catalog,
+            "apps",
+        ),
+        ("env", "/platform/envs", "envs", Role::Platform, "envs"),
+        (
+            "cluster",
+            "/platform/clusters",
+            "clusters",
+            Role::Platform,
+            "clusters",
+        ),
+    ] {
+        for (name, value) in object_entries(json, pointer) {
+            let title = readme_title(value.get("documentation")).unwrap_or_else(|| name.clone());
+            planner.add(
+                kind,
+                &name,
+                &format!("{prefix}/{name}"),
+                (role, format!("{layout_prefix}/{name}")),
+                title,
+                Some((kind, named(&value, "name", &name))),
+            );
+        }
+    }
+    for (id, instance) in object_entries(json, "/instances") {
+        let field = |key: &str| {
+            instance
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        };
+        let dir = format!(
+            "clusters/{}/envs/{}/apps/{}/{}",
+            field("cluster"),
+            field("env"),
+            field("app"),
+            field("instance")
+        );
+        planner.add(
+            "instance",
+            &id,
+            &dir,
+            (Role::Platform, dir.clone()),
+            id.clone(),
+            Some(("instance", named(&instance, "id", &id))),
+        );
+    }
+    let mut pages = planner.pages;
+    pages.extend(doc_pages(json));
+    pages
+}
+
+/// A page per `docs/` document, once each, at the output path it was
+/// annotated with.
+fn doc_pages(json: &Value) -> Vec<Page> {
+    let docs: BTreeMap<String, Value> = all_documents(json)
+        .into_iter()
+        .filter_map(|doc| Some((doc.get("output")?.as_str()?.to_owned(), doc)))
+        .collect();
+    docs.into_iter()
+        .map(|(output, doc)| {
+            let title = doc.get("title").cloned().unwrap_or(Value::Null);
+            let mut context = page_context("doc", &output, title);
+            context.insert("doc".to_owned(), doc);
+            Page {
+                kind: "doc",
+                output,
+                context,
+            }
+        })
+        .collect()
+}
+
+fn object_entries(json: &Value, pointer: &str) -> Vec<(String, Value)> {
+    json.pointer(pointer)
+        .and_then(Value::as_object)
+        .map(|object| object.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default()
+}
+
+fn named(value: &Value, key: &str, name: &str) -> Value {
+    let mut value = value.clone();
+    if let Some(object) = value.as_object_mut() {
+        object.insert(key.to_owned(), Value::from(name));
+    }
+    value
+}
+
+/// Every `docs/` document of the model, once annotated.
+fn all_documents(json: &Value) -> Vec<Value> {
+    let mut documents = Vec::new();
+    collect_documents(json, &mut documents);
+    documents
+}
+
+fn collect_documents(value: &Value, out: &mut Vec<Value>) {
+    match value {
+        Value::Object(object) => {
+            if let Some(docs) = object.get("docs").and_then(Value::as_array) {
+                out.extend(docs.iter().cloned());
+            }
+            for (key, child) in object {
+                if key != "docs" {
+                    collect_documents(child, out);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_documents(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn environment(sources: &Sources, site: &Arc<Site>) -> Result<Environment<'static>> {
+    let mut env = Environment::new();
+    env.set_undefined_behavior(UndefinedBehavior::Strict);
+    env.set_syntax(
+        SyntaxConfig::builder()
+            .trim_blocks(true)
+            .lstrip_blocks(true)
+            .keep_trailing_newline(true)
+            .build()?,
+    );
+    for (name, source) in &sources.templates {
+        env.add_template_owned(name.clone(), source.clone())
+            .with_context(|| format!("invalid template {name}"))?;
+    }
+    let markdown_site = Arc::clone(site);
+    env.add_filter(
+        "markdown",
+        move |state: &State, doc: Template, kwargs: Kwargs| -> Result<String, Error> {
+            markdown_filter(state, &doc, &kwargs, &markdown_site)
+        },
+    );
+    let link_site = Arc::clone(site);
+    env.add_function(
+        "link",
+        move |state: &State, kind: String, name: Option<String>| -> Result<String, Error> {
+            let name = name.unwrap_or_default();
+            let target = link_site
+                .pages
+                .get(&(kind.clone(), name.clone()))
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::InvalidOperation,
+                        format!("no {kind} page named {name:?}"),
+                    )
+                })?;
+            Ok(link_site.link(&current_output(state)?, target, true))
+        },
+    );
+    let href_site = Arc::clone(site);
+    env.add_filter(
+        "href",
+        move |state: &State, doc: Template| -> Result<String, Error> {
+            let target = doc
+                .get_attr("output")?
+                .as_str()
+                .map(ToOwned::to_owned)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::InvalidOperation,
+                        "this document has no page of its own",
+                    )
+                })?;
+            Ok(href_site.link(&current_output(state)?, &target, true))
+        },
+    );
+    env.add_filter("node_id", |id: String| -> String {
+        id.chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect()
+    });
+    env.add_filter("yaml", |value: Template| -> Result<String, Error> {
+        serde_yaml_ng::to_string(&value)
+            .map(|yaml| yaml.trim_end().to_owned())
+            .map_err(|error| Error::new(ErrorKind::InvalidOperation, error.to_string()))
+    });
+    Ok(env)
+}
+
+fn current_output(state: &State) -> Result<String, Error> {
+    state
+        .lookup("page")
+        .and_then(|page| page.get_attr("output").ok())
+        .and_then(|output| output.as_str().map(ToOwned::to_owned))
+        .ok_or_else(|| Error::new(ErrorKind::InvalidOperation, "no current page"))
+}
+
+/// The content of a document, its relative links rewritten for the current
+/// page; with `strip_title`, without its first level-one heading; with
+/// `shift`, its headings that many levels lower.
+fn markdown_filter(
+    state: &State,
+    doc: &Template,
+    kwargs: &Kwargs,
+    site: &Site,
+) -> Result<String, Error> {
+    let strip_title: bool = kwargs.get::<Option<bool>>("strip_title")?.unwrap_or(false);
+    let shift: usize = kwargs.get::<Option<usize>>("shift")?.unwrap_or(0);
+    kwargs.assert_all_used()?;
+    let text = |key: &str| -> Result<String, Error> {
+        Ok(doc
+            .get_attr(key)?
+            .as_str()
+            .map(ToOwned::to_owned)
+            .unwrap_or_default())
+    };
+    let (content, path, role) = (text("content")?, text("path")?, text("role")?);
+    let role = if role == "catalog" {
+        Role::Catalog
+    } else {
+        Role::Platform
+    };
+    let page = current_output(state)?;
+    let content = rewrite_links(&content, &path, role, &page, site);
+    Ok(headings(&content, strip_title, shift))
+}
+
+fn rewrite_links(content: &str, path: &str, role: Role, page: &str, site: &Site) -> String {
+    let base = Path::new(path).parent().unwrap_or(Path::new(""));
+    REFERENCE
+        .replace_all(content, |captures: &Captures| {
+            let whole = captures.get(0).expect("match");
+            let Some(target) = captures.get(1).or_else(|| captures.get(2)) else {
+                return whole.as_str().to_owned();
+            };
+            let raw = target.as_str();
+            let (file, suffix) = raw
+                .find(['#', '?'])
+                .map_or((raw, ""), |index| raw.split_at(index));
+            if file.is_empty() || file.starts_with('/') || file.contains(':') {
+                return whole.as_str().to_owned();
+            }
+            let layout = layout_path(&base.join(file));
+            let Some((output, is_page)) = output_of(site, role, &layout) else {
+                return whole.as_str().to_owned();
+            };
+            let link = format!("{}{suffix}", site.link(page, &output, is_page));
+            let start = target.start() - whole.start();
+            let end = target.end() - whole.start();
+            let text = whole.as_str();
+            format!("{}{link}{}", &text[..start], &text[end..])
+        })
+        .into_owned()
+}
+
+fn layout_path(path: &Path) -> String {
+    normalise(path)
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Where the layout file `path` of `role` lands in the output, if anywhere,
+/// and whether it is a page.
+fn output_of(site: &Site, role: Role, path: &str) -> Option<(String, bool)> {
+    if let Some(output) = site.docs.get(&(role, path.to_owned())) {
+        return Some((output.clone(), true));
+    }
+    if let Some(output) = site.assets.get(&(role, path.to_owned())) {
+        return Some((output.clone(), false));
+    }
+    let dir = path.strip_suffix("README.md")?.trim_end_matches('/');
+    site.place_pages
+        .get(&(role, dir.to_owned()))
+        .map(|output| (output.clone(), true))
+}
+
+impl Site {
+    /// The link from the page at `from` to the output file `to`, both
+    /// relative to the output directory, in the site's link style.
+    fn link(&self, from: &str, to: &str, to_page: bool) -> String {
+        if self.style == LinkStyle::Routes && to_page {
+            return relative_path(&route(from), &route(to), "/");
+        }
+        // Site generators resolve images from the Markdown file, not its route.
+        let from = segments(from);
+        relative_path(&from[..from.len().saturating_sub(1)], &segments(to), "")
+    }
+}
+
+fn segments(path: &str) -> Vec<String> {
+    path.split('/')
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+/// The route a site generator serves a page at: its path without the
+/// extension, without a final `index`, in lowercase.
+fn route(page: &str) -> Vec<String> {
+    let mut parts = segments(page);
+    if let Some(last) = parts.pop() {
+        let stem = last
+            .rsplit_once('.')
+            .map_or(last.as_str(), |(stem, _)| stem);
+        if stem != "index" {
+            parts.push(stem.to_owned());
+        }
+    }
+    parts
+        .iter()
+        .map(|part| part.to_lowercase().replace(' ', "-"))
+        .collect()
+}
+
+/// The relative path from the directory `from` to `to`, followed by `trail`.
+fn relative_path(from: &[String], to: &[String], trail: &str) -> String {
+    let common = from.iter().zip(to).take_while(|(a, b)| a == b).count();
+    let mut parts: Vec<&str> = vec![".."; from.len() - common];
+    parts.extend(to[common..].iter().map(String::as_str));
+    if parts.is_empty() {
+        return "./".to_owned();
+    }
+    format!("{}{trail}", parts.join("/"))
+}
+
+/// Drops the first level-one heading when `strip_title`, and lowers every
+/// ATX heading by `shift` levels, outside code fences.
+fn headings(content: &str, strip_title: bool, shift: usize) -> String {
+    let mut fenced = false;
+    let mut stripped = !strip_title;
+    let mut lines = Vec::new();
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+            lines.push(line.to_owned());
+            continue;
+        }
+        if !fenced && !stripped && trimmed.starts_with("# ") {
+            stripped = true;
+            continue;
+        }
+        if !fenced && shift > 0 && trimmed.starts_with('#') {
+            let level = trimmed.chars().take_while(|c| *c == '#').count();
+            if trimmed[level..].starts_with(' ') {
+                lines.push(format!(
+                    "{}{trimmed}",
+                    "#".repeat(shift.min(6 - level.min(6)))
+                ));
+                continue;
+            }
+        }
+        lines.push(line.to_owned());
+    }
+    let text = lines.join("\n");
+    text.trim_matches('\n').to_owned()
+}
+
+/// A document page without a template: its content, links rewritten.
+fn passthrough(page: &Page, site: &Site) -> Result<String> {
+    let doc = page
+        .context
+        .get("doc")
+        .context("document page without document")?;
+    let text = |key: &str| doc.get(key).and_then(Value::as_str).unwrap_or_default();
+    let role = if text("role") == "catalog" {
+        Role::Catalog
+    } else {
+        Role::Platform
+    };
+    Ok(rewrite_links(
+        text("content"),
+        text("path"),
+        role,
+        &page.output,
+        site,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::{LinkStyle, Site, first_heading, headings};
+
+    fn site(style: LinkStyle) -> Site {
+        Site {
+            style,
+            pages: BTreeMap::new(),
+            place_pages: BTreeMap::new(),
+            docs: BTreeMap::new(),
+            assets: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn links_to_files() {
+        let site = site(LinkStyle::Files);
+        assert_eq!(
+            site.link("index.md", "envs/dev/index.md", true),
+            "envs/dev/index.md"
+        );
+        assert_eq!(
+            site.link(
+                "clusters/a/envs/dev/apps/x/i/index.md",
+                "catalog/apps/x/index.md",
+                true
+            ),
+            "../../../../../../../catalog/apps/x/index.md"
+        );
+        assert_eq!(
+            site.link(
+                "catalog/apps/x/index.md",
+                "catalog/apps/x/docs/a.png",
+                false
+            ),
+            "docs/a.png"
+        );
+    }
+
+    #[test]
+    fn links_to_routes() {
+        let site = site(LinkStyle::Routes);
+        assert_eq!(
+            site.link("index.md", "envs/dev/index.md", true),
+            "envs/dev/"
+        );
+        assert_eq!(
+            site.link(
+                "catalog/apps/x/docs/Guide.md",
+                "catalog/apps/x/index.md",
+                true
+            ),
+            "../../"
+        );
+        assert_eq!(
+            site.link(
+                "catalog/apps/x/docs/Guide.md",
+                "catalog/apps/x/docs/img/a.png",
+                false
+            ),
+            "img/a.png"
+        );
+        assert_eq!(
+            site.link("envs/dev/index.md", "envs/dev/index.md", true),
+            "./"
+        );
+    }
+
+    #[test]
+    fn finds_the_title_outside_code_fences() {
+        assert_eq!(
+            first_heading("```\n# no\n```\n# Yes\n"),
+            Some("Yes".to_owned())
+        );
+        assert_eq!(first_heading("## Not a title\n"), None);
+    }
+
+    #[test]
+    fn strips_the_title_and_shifts_headings() {
+        assert_eq!(
+            headings("# Title\n\n## Part\n```\n# code\n```\n", true, 2),
+            "#### Part\n```\n# code\n```"
+        );
+    }
+}
