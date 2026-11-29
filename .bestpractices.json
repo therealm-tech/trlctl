@@ -100,7 +100,7 @@
   "no_leaked_credentials_status": "Met",
   "no_leaked_credentials_justification": "The detect-private-key hook runs on every change, GitHub secret scanning and push protection are enabled, and the release workflow holds no long-lived token: https://github.com/therealm-tech/trlctl/blob/main/.pre-commit-config.yaml https://github.com/therealm-tech/trlctl/blob/main/CONTRIBUTING.md#credentials",
   "static_analysis_status": "Met",
-  "static_analysis_justification": "Clippy, actionlint, zizmor and shellcheck run in the quality gate required to merge, and GitHub CodeQL analyses the Rust code and the workflows: https://github.com/therealm-tech/trlctl/blob/main/.pre-commit-config.yaml",
+  "static_analysis_justification": "Clippy, zizmor and shellcheck run in the quality gate required to merge, and GitHub CodeQL analyses the Rust code and the workflows: https://github.com/therealm-tech/trlctl/blob/main/.pre-commit-config.yaml",
   "static_analysis_common_vulnerabilities_status": "Met",
   "static_analysis_common_vulnerabilities_justification": "CodeQL's security queries for Rust and GitHub Actions, and zizmor's workflow security audits: https://github.com/therealm-tech/trlctl/blob/main/.pre-commit-config.yaml",
   "static_analysis_often_status": "Met",
