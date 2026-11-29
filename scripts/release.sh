@@ -5,13 +5,14 @@ usage() {
   cat <<'EOF'
 Usage: scripts/release.sh [--dry-run] <version>
 
-Cut the trlctl release <version>: set it in Cargo.toml and Cargo.lock, commit,
-create the annotated tag v<version>, then ask before pushing both. When
-Cargo.toml already holds <version>, skip the commit and tag HEAD. Pushing the
-tag starts the release workflow, which publishes the release.
+Cut the trlctl release <version>: set it in Cargo.toml and Cargo.lock, add its
+row to the compatibility matrix of README.md, with the SPEC_VERSION of
+src/lib.rs, commit, create the annotated tag v<version>, then ask before pushing
+both. When no file changes, skip the commit and tag HEAD. Pushing the tag starts
+the release workflow, which publishes the release.
 
 <version> is semver, without the leading v. A pre-release version (with a
-`-`) is published to crates.io only.
+`-`) is published to crates.io only and gets no row in the matrix.
 
 Options:
   --dry-run   Print what would change, then stop. Changes nothing.
@@ -68,13 +69,47 @@ git fetch --quiet --tags origin "$branch"
 
 current="$(cargo pkgid | sed 's/.*[#@]//')"
 
+spec="$(sed -n 's/^pub const SPEC_VERSION: &str = "\([^"]*\)";$/\1/p' src/lib.rs)"
+[[ "$spec" =~ ^[0-9]+\.[0-9]+$ ]] || die "cannot read SPEC_VERSION in src/lib.rs"
+
+matrix_header="| trlctl | THEREALM GitOps layout |"
+grep -qxF "$matrix_header" README.md \
+  || die "README.md has no compatibility matrix headed '${matrix_header}'"
+row="| ${version} | ${spec} |"
+existing="$(awk -v header="$matrix_header" -v prefix="| ${version} |" '
+  $0 == header { table = 1 }
+  !/^\|/ { table = 0 }
+  table && index($0, prefix) == 1
+' README.md)"
+add_row=false
+if [[ "$version" == *-* ]]; then
+  matrix="no row for a pre-release"
+elif [ -z "$existing" ]; then
+  add_row=true
+  matrix="add ${row}"
+elif [ "$existing" = "$row" ]; then
+  matrix="already has ${row}"
+else
+  die "README.md says '${existing}' but SPEC_VERSION is ${spec}: fix the matrix or src/lib.rs"
+fi
+
+commit=false
+if [ "$current" != "$version" ] || [ "$add_row" = true ]; then
+  commit=true
+fi
+
 subject="release ${version}"
 if [ "$current" = "$version" ]; then
   echo "version: ${version} (already in Cargo.toml)"
-  echo "commit:  none, tagging HEAD"
 else
   echo "version: ${current} -> ${version}"
+fi
+echo "spec:    ${spec}"
+echo "matrix:  ${matrix}"
+if [ "$commit" = true ]; then
   echo "commit:  ${subject}"
+else
+  echo "commit:  none, tagging HEAD"
 fi
 echo "tag:     ${tag}"
 
@@ -82,9 +117,21 @@ if [ "$dry_run" = true ]; then
   exit 0
 fi
 
-if [ "$current" != "$version" ]; then
-  cargo set-version "$version"
-  git add Cargo.toml Cargo.lock
+if [ "$commit" = true ]; then
+  if [ "$current" != "$version" ]; then
+    cargo set-version "$version"
+    git add Cargo.toml Cargo.lock
+  fi
+  if [ "$add_row" = true ]; then
+    # The new row goes right under the separator line: newest release first.
+    updated="$(awk -v header="$matrix_header" -v row="$row" '
+      { print }
+      after_header { print row; after_header = 0 }
+      $0 == header { after_header = 1 }
+    ' README.md)"
+    printf '%s\n' "$updated" > README.md
+    git add README.md
+  fi
   git commit --quiet --message "$subject"
 fi
 git tag --annotate "$tag" --message "trlctl ${version}"

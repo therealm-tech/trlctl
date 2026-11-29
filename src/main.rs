@@ -1,12 +1,14 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::LazyLock;
 
 use anyhow::{Result, bail};
 use clap::builder::BoolishValueParser;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use tracing_subscriber::EnvFilter;
 
+use trlctl::SPEC_VERSION;
 use trlctl::docs::export::{InvalidLayout, export};
 use trlctl::init::{self, Prompt, Scope};
 use trlctl::validate::{Finding, Severity, validate};
@@ -17,9 +19,16 @@ const EXIT_ERROR: u8 = 2;
 /// warnings alone leave the status at 0.
 const EXIT_VIOLATIONS: u8 = 1;
 
+static VERSION: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "{} (THEREALM GitOps layout {SPEC_VERSION})",
+        env!("CARGO_PKG_VERSION")
+    )
+});
+
 /// Scaffold and validate repositories that follow the THEREALM GitOps layout.
 #[derive(Parser)]
-#[command(version, about)]
+#[command(version = VERSION.as_str(), about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,

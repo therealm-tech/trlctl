@@ -265,6 +265,18 @@ Its JSON Schema is
 [`schemas/docs-export.schema.json`](schemas/docs-export.schema.json).
 Repository URLs come without their credentials.
 
+## Compatibility
+
+The version of the specification each stable release of `trlctl` implements.
+`trlctl --version` prints the one the installed binary implements, as in
+`trlctl 1.2.3 (THEREALM GitOps layout 1.0)`.
+
+| trlctl | THEREALM GitOps layout |
+| --- | --- |
+| 0.3.0 | none: predates the versioning of the specification |
+| 0.2.0 | none: predates the versioning of the specification |
+| 0.1.0 | none: predates the versioning of the specification |
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

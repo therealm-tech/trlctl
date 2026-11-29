@@ -60,6 +60,9 @@ task test -- --test validate rejects_a_revision_without_url
   including temporary Git repositories with an `origin` remote.
 - **`tests/docs.rs`** runs `docs export` on the same fixture and asserts what
   the model holds.
+- **`tests/release.rs`** runs [`scripts/release.sh`](scripts/release.sh) on a
+  temporary repository holding a copy of the README and of `src/lib.rs`, so
+  that the matrix, `SPEC_VERSION` and the script stay consistent.
 
 The JSON Schema of `docs export`,
 [`schemas/docs-export.schema.json`](schemas/docs-export.schema.json), is
@@ -157,9 +160,12 @@ only supported way to cut a release. From a clean `main`, up to date with
 task release -- 0.2.0
 ```
 
-The script sets the version, commits and tags it, then asks before pushing;
-`--dry-run` prints what it would do and changes nothing. What it checks first
-is in the script.
+The script sets the version, adds the release to the
+[compatibility matrix](README.md#compatibility) with the `SPEC_VERSION` of
+[`src/lib.rs`](src/lib.rs), commits and tags, then asks before pushing;
+`--dry-run` prints what it would do, the row included, and changes nothing. What
+it checks first is in the script. The rows of the matrix are the script's to
+add; a pre-release gets none.
 
 Pushing the tag starts the [`release`](.github/workflows/release.yaml)
 workflow, which publishes the GitHub release, the Homebrew formula to
