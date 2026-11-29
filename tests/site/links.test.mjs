@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prefixBase, prefixHtml } from "../../src/docs/site/src/base-links.mjs";
+import { prefixBase, prefixHtml } from "../../src/docs/site/src/links.mjs";
 
 test("prefixes root-absolute links only", () => {
 	assert.equal(
