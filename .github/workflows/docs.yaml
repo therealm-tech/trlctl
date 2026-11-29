@@ -8,6 +8,11 @@ on:
       - docs/**
       # The templates reference imports the template examples.
       - examples/**
+      # The example layout is rendered by the trlctl of the checkout.
+      - src/**
+      - Cargo.toml
+      - Cargo.lock
+      - tests/fixtures/example/**
       - mise.toml
       - mise.lock
       - Taskfile.yml
@@ -16,6 +21,10 @@ on:
     paths:
       - docs/**
       - examples/**
+      - src/**
+      - Cargo.toml
+      - Cargo.lock
+      - tests/fixtures/example/**
       - mise.toml
       - mise.lock
       - Taskfile.yml
@@ -46,8 +55,13 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           cache: false
-          install_args: node task
-      # Also fails on a broken internal link or anchor, in any version.
+          install_args: node rust task
+      - name: cache the Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Also fails on a broken internal link or anchor, in any version and in
+      # the example layout.
       - name: build every version of the site
         run: task docs
       - name: upload the site
