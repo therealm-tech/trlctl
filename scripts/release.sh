@@ -6,8 +6,8 @@ usage() {
 Usage: scripts/release.sh [--dry-run] <version>
 
 Cut the trlctl release <version>: set it in Cargo.toml and Cargo.lock, add its
-row to the compatibility matrix of README.md, with the SPEC_VERSION of
-src/lib.rs, commit, create the annotated tag v<version>, then ask before pushing
+row to the compatibility matrix of the documentation site, with the
+SPEC_VERSION of src/lib.rs, commit, create the annotated tag v<version>, then ask before pushing
 both. When no file changes, skip the commit and tag HEAD. Pushing the tag starts
 the release workflow, which publishes the release.
 
@@ -72,15 +72,16 @@ current="$(cargo pkgid | sed 's/.*[#@]//')"
 spec="$(sed -n 's/^pub const SPEC_VERSION: &str = "\([^"]*\)";$/\1/p' src/lib.rs)"
 [[ "$spec" =~ ^[0-9]+\.[0-9]+$ ]] || die "cannot read SPEC_VERSION in src/lib.rs"
 
+matrix_file="docs/src/content/docs/reference/compatibility.md"
 matrix_header="| trlctl | THEREALM GitOps layout |"
-grep -qxF "$matrix_header" README.md \
-  || die "README.md has no compatibility matrix headed '${matrix_header}'"
+grep -qxF "$matrix_header" "$matrix_file" \
+  || die "${matrix_file} has no compatibility matrix headed '${matrix_header}'"
 row="| ${version} | ${spec} |"
 existing="$(awk -v header="$matrix_header" -v prefix="| ${version} |" '
   $0 == header { table = 1 }
   !/^\|/ { table = 0 }
   table && index($0, prefix) == 1
-' README.md)"
+' "$matrix_file")"
 add_row=false
 if [[ "$version" == *-* ]]; then
   matrix="no row for a pre-release"
@@ -90,7 +91,7 @@ elif [ -z "$existing" ]; then
 elif [ "$existing" = "$row" ]; then
   matrix="already has ${row}"
 else
-  die "README.md says '${existing}' but SPEC_VERSION is ${spec}: fix the matrix or src/lib.rs"
+  die "${matrix_file} says '${existing}' but SPEC_VERSION is ${spec}: fix the matrix or src/lib.rs"
 fi
 
 commit=false
@@ -128,9 +129,9 @@ if [ "$commit" = true ]; then
       { print }
       after_header { print row; after_header = 0 }
       $0 == header { after_header = 1 }
-    ' README.md)"
-    printf '%s\n' "$updated" > README.md
-    git add README.md
+    ' "$matrix_file")"
+    printf '%s\n' "$updated" > "$matrix_file"
+    git add "$matrix_file"
   fi
   git commit --quiet --message "$subject"
 fi

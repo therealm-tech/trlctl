@@ -13,7 +13,7 @@ repos:
           - --allow-multiple-documents
         exclude: ^tests/fixtures/.*/charts/[^/]+/templates/
       - id: check-added-large-files
-        exclude: ^(.*/)?Cargo\.lock$
+        exclude: ^(.*/)?(Cargo\.lock|package-lock\.json)$
       - id: check-merge-conflict
       - id: detect-private-key
 
@@ -89,3 +89,18 @@ repos:
         language: system
         pass_filenames: false
         files: (\.rs|^Cargo\.(toml|lock)|^mise\.(toml|lock))$
+      # Biome from the site's own lockfile rather than biomejs/pre-commit,
+      # whose `additional_dependencies` would be a second Biome version to keep
+      # in step. Both hooks need `npm ci --prefix docs` first.
+      - id: biome
+        name: biome
+        entry: npm --prefix docs run lint
+        language: system
+        files: ^docs/
+        pass_filenames: false
+      - id: astro-check
+        name: astro check
+        entry: npm --prefix docs run check
+        language: system
+        files: ^docs/
+        pass_filenames: false

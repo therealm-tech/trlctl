@@ -30,6 +30,8 @@ export function renderArgs(layout: string, out: string): string[] {
 		"--out",
 		out,
 		"--clean",
+		"--route-base",
+		"/example/",
 	];
 }
 

@@ -10,7 +10,7 @@ of which it implements the core and the Argo CD binding:
 breaks the specification. It works offline and holds no state between runs. It
 does not render the layout into Argo CD objects, talk to Argo CD or a cluster,
 or fetch the repositories a `cluster.yaml` names. The commands and their flags
-are in the [README](README.md#getting-started).
+are in the [documentation](https://trlctl.therealm.tech).
 
 ```mermaid
 flowchart LR

@@ -13,15 +13,17 @@ const distDir = join(docsDir, "dist");
 // Inside the project, so a staged version resolves the same node_modules.
 const stagingDir = join(docsDir, ".versions");
 const contentPath = "docs/src/content/docs";
+// Files outside the content that pages import, such as the template examples.
+const contentImports = ["examples"];
 
 function log(event: string, fields: Record<string, string>): void {
 	const pairs = Object.entries(fields).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
 	process.stderr.write(`${[event, ...pairs].join(" ")}\n`);
 }
 
-function hasDocs(tag: string): boolean {
+function hasPath(ref: string, path: string): boolean {
 	try {
-		execFileSync("git", ["cat-file", "-e", `${tag}:${contentPath}`], {
+		execFileSync("git", ["cat-file", "-e", `${ref}:${path}`], {
 			cwd: repoDir,
 			stdio: "ignore",
 		});
@@ -33,14 +35,15 @@ function hasDocs(tag: string): boolean {
 
 /**
  * Lays the current `src/` out under `.versions/<label>/`, mirroring the
- * repository so the content's relative paths still resolve, and
- * swaps in the tag's content.
+ * repository so the content's relative paths still resolve, and swaps in the
+ * tag's content and the files it imports.
  */
 function stage(label: string, ref: string): string {
 	const root = join(stagingDir, label);
 	cpSync(join(docsDir, "src"), join(root, "docs", "src"), { recursive: true });
 	rmSync(join(root, contentPath), { recursive: true });
-	const archive = execFileSync("git", ["archive", ref, contentPath], {
+	const paths = [contentPath, ...contentImports.filter((path) => hasPath(ref, path))];
+	const archive = execFileSync("git", ["archive", ref, ...paths], {
 		cwd: repoDir,
 		maxBuffer: 256 * 1024 * 1024,
 	});
@@ -50,7 +53,7 @@ function stage(label: string, ref: string): string {
 
 const tags = execFileSync("git", ["tag", "--list", "v*"], { cwd: repoDir, encoding: "utf8" })
 	.split("\n")
-	.filter((tag) => tag !== "" && hasDocs(tag));
+	.filter((tag) => tag !== "" && hasPath(tag, contentPath));
 const builds = planBuilds(tags);
 const versions = JSON.stringify(builds.map(({ version }) => version));
 const outRoot = join(stagingDir, "out");

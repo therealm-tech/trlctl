@@ -211,3 +211,19 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked
+
+  docs:
+    name: documentation site
+    needs:
+      - github-release
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      # From `main`, never from the tag: the root now serves this release, and
+      # `/next/` must stay `main`.
+      - name: rebuild the documentation site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run docs.yaml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
