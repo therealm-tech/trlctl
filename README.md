@@ -17,6 +17,8 @@ Built and maintained by [THEREALM](https://therealm.tech).
 `trlctl` implements the
 [THEREALM GitOps layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md),
 which says where the files describing deployments to Kubernetes clusters live.
+It implements the specification's core and its Argo CD binding, whose
+`argocd.yaml` files `validate` checks.
 
 - `trlctl init` creates a layout's skeleton, with a cluster's `cluster.yaml`;
 - `trlctl validate` checks a layout against every rule of the specification
@@ -223,6 +225,11 @@ In JSON, each finding carries `file`, `severity` (`error` or `warning`),
 | `0` | Success; for `validate`, the layout follows the specification, warnings or not |
 | `1` | `validate` found at least one violation |
 | `2` | Usage error, unreadable file or directory, or `init` refused to write |
+
+The Argo CD settings of an instance, `project`, `syncOptions`,
+`managedNamespaceMetadata` and `ignoreDifferences`, live in `argocd.yaml`
+files. `validate` warns about one of those keys in an `app.yaml`, where
+nothing reads it.
 
 What `validate` reads, how it builds each instance's effective
 configuration, and which checks depend on Git are described in

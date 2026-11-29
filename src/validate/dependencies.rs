@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_yaml_ng::{Mapping, Value};
 
 use super::Findings;
-use super::config::{AppLevel, effective};
+use super::config::{ConfigLevel, effective};
 
 /// An instance of an env on a cluster, by its app and instance names.
 pub(super) type Instance = (String, String);
@@ -46,9 +46,9 @@ pub(super) fn entries(effective: &Mapping) -> Vec<Entry> {
 /// Warns about an entry set to null at a level where no less specific level
 /// sets it: it removes nothing, and is most likely `<dep>:` written for
 /// `<dep>: {}`.
-pub(super) fn check_null_entries(levels: &[(String, &AppLevel)], out: &mut Findings) {
+pub(super) fn check_null_entries(levels: &[(String, &ConfigLevel)], out: &mut Findings) {
     for (index, (file, level)) in levels.iter().enumerate() {
-        let AppLevel::Override(app) = level else {
+        let ConfigLevel::Override(app) = level else {
             continue;
         };
         let Some(Value::Mapping(dependencies)) = app.get("dependencies") else {

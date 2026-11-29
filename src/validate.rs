@@ -1,3 +1,4 @@
+mod argocd;
 mod config;
 mod dependencies;
 mod source;
@@ -17,9 +18,16 @@ use crate::names::is_valid_name;
 use crate::urls::{
     is_chart_repository_url, is_git_url, same_repository, to_https, without_credentials,
 };
-use config::{AppLevel, Loaded, STRING_FIELDS, app_level, cluster_repos, effective, is_set, load};
+use argocd::ARGOCD;
+use config::{
+    APP, ConfigLevel, Document, Loaded, STRING_FIELDS, check_non_empty_strings, cluster_repos,
+    config_level, effective, is_set, load,
+};
 use dependencies::{Declared, Instance};
 use source::{KUSTOMIZATION_FILES, check_catalogue_source};
+
+/// The files of a level, warned about where no level reads them.
+const LEVEL_FILE_NAMES: [&str; 3] = [APP.file_name, "values.yaml", ARGOCD.file_name];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -88,7 +96,21 @@ pub fn validate(catalog: &Path, platform: &Path) -> Result<Vec<Finding>> {
     Ok(out.0.into_iter().collect())
 }
 
-fn load_catalogue(catalog: &Path, out: &mut Findings) -> Result<BTreeMap<String, AppLevel>> {
+/// What the directory of one level holds. The two combine across levels
+/// independently of each other (layout specification §10.5).
+struct LevelFiles {
+    app: ConfigLevel,
+    argocd: ConfigLevel,
+}
+
+fn level_files(root: &Path, dir: &Path, out: &mut Findings) -> Result<LevelFiles> {
+    Ok(LevelFiles {
+        app: config_file(root, dir, &APP, out)?,
+        argocd: config_file(root, dir, &ARGOCD, out)?,
+    })
+}
+
+fn load_catalogue(catalog: &Path, out: &mut Findings) -> Result<BTreeMap<String, LevelFiles>> {
     let mut apps = BTreeMap::new();
     let apps_dir = catalog.join("apps");
     if !is_dir(&apps_dir)? {
@@ -103,8 +125,8 @@ fn load_catalogue(catalog: &Path, out: &mut Findings) -> Result<BTreeMap<String,
         }
         let file = relative(catalog, &path);
         check_name(&name, &format!("apps/{name}/"), out);
-        let app = app_file(&path, &file, out)?;
-        let own = effective([&app]);
+        let files = level_files(catalog, &dir, out)?;
+        let own = effective([&files.app]);
         let sources = ["chart", "path"].iter().filter(|f| is_set(&own, f)).count();
         if sources != 1 {
             out.push(
@@ -113,7 +135,7 @@ fn load_catalogue(catalog: &Path, out: &mut Findings) -> Result<BTreeMap<String,
                 "the catalogue `app.yaml` must set exactly one of `chart` and `path`",
             );
         }
-        apps.insert(name, app);
+        apps.insert(name, files);
     }
     debug!(count = apps.len(), "catalogue loaded");
     Ok(apps)
@@ -121,22 +143,16 @@ fn load_catalogue(catalog: &Path, out: &mut Findings) -> Result<BTreeMap<String,
 
 fn load_envs(
     platform: &Path,
-    apps: &BTreeMap<String, AppLevel>,
+    apps: &BTreeMap<String, LevelFiles>,
     out: &mut Findings,
-) -> Result<BTreeMap<(String, String), AppLevel>> {
+) -> Result<BTreeMap<(String, String), LevelFiles>> {
     let mut envs = BTreeMap::new();
     for (env, env_dir) in subdirectories(&platform.join("envs"))? {
         check_name(&env, &format!("envs/{env}/"), out);
         check_unread_env_levels(&env, &env_dir, apps, out)?;
         for (app, dir) in subdirectories(&env_dir.join("apps"))? {
             check_name(&app, &format!("envs/{env}/apps/{app}/"), out);
-            let path = dir.join("app.yaml");
-            if !is_file(&path)? {
-                debug!(dir = %dir.display(), "no env level: no app.yaml");
-                continue;
-            }
-            let level = app_file(&path, &relative(platform, &path), out)?;
-            envs.insert((env.clone(), app), level);
+            envs.insert((env.clone(), app), level_files(platform, &dir, out)?);
         }
     }
     Ok(envs)
@@ -147,7 +163,7 @@ fn load_envs(
 fn check_unread_env_levels(
     env: &str,
     env_dir: &Path,
-    apps: &BTreeMap<String, AppLevel>,
+    apps: &BTreeMap<String, LevelFiles>,
     out: &mut Findings,
 ) -> Result<()> {
     for (name, dir) in subdirectories(env_dir)? {
@@ -167,8 +183,8 @@ fn check_unread_env_levels(
 fn check_clusters(
     catalog: &Path,
     platform: &Path,
-    apps: &BTreeMap<String, AppLevel>,
-    envs: &BTreeMap<(String, String), AppLevel>,
+    apps: &BTreeMap<String, LevelFiles>,
+    envs: &BTreeMap<(String, String), LevelFiles>,
     out: &mut Findings,
 ) -> Result<()> {
     let clusters_dir = platform.join("clusters");
@@ -187,12 +203,7 @@ fn check_clusters(
         let mut cluster_apps = BTreeMap::new();
         for (app, dir) in subdirectories(&cluster_dir.join("apps"))? {
             check_name(&app, &format!("clusters/{cluster}/apps/{app}/"), out);
-            let path = dir.join("app.yaml");
-            if !is_file(&path)? {
-                debug!(dir = %dir.display(), "no cluster×app level: no app.yaml");
-                continue;
-            }
-            cluster_apps.insert(app, app_file(&path, &relative(platform, &path), out)?);
+            cluster_apps.insert(app, level_files(platform, &dir, out)?);
         }
         for (env, env_dir) in subdirectories(&cluster_dir.join("envs"))? {
             let level = Levels {
@@ -216,7 +227,7 @@ fn check_clusters(
 fn check_unread_directories(
     cluster: &str,
     cluster_dir: &Path,
-    apps: &BTreeMap<String, AppLevel>,
+    apps: &BTreeMap<String, LevelFiles>,
     out: &mut Findings,
 ) -> Result<()> {
     for (name, dir) in subdirectories(cluster_dir)? {
@@ -327,9 +338,9 @@ fn check_platform_repository(
 struct Levels<'a> {
     catalog: &'a Path,
     platform: &'a Path,
-    apps: &'a BTreeMap<String, AppLevel>,
-    envs: &'a BTreeMap<(String, String), AppLevel>,
-    cluster_apps: &'a BTreeMap<String, AppLevel>,
+    apps: &'a BTreeMap<String, LevelFiles>,
+    envs: &'a BTreeMap<(String, String), LevelFiles>,
+    cluster_apps: &'a BTreeMap<String, LevelFiles>,
     cluster: &'a str,
     env: &'a str,
 }
@@ -360,7 +371,7 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
             );
             let file = relative(level.platform, &path);
             existing.insert((app.clone(), instance.clone()));
-            let own = app_file(&path, &file, out)?;
+            let own = level_files(level.platform, &dir, out)?;
             check_instance_manifests(level.platform, &dir.join("manifests"), out)?;
             let Some(catalogue) = level.apps.get(&app) else {
                 out.push(
@@ -382,7 +393,13 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
                     .map(|l| (format!("clusters/{cluster}/apps/{app}/app.yaml"), l)),
                 Some((file.clone(), &own)),
             ];
-            let levels: Vec<(String, &AppLevel)> = levels.into_iter().flatten().collect();
+            let argocd = effective(levels.iter().flatten().map(|(_, l)| &l.argocd));
+            argocd::check_effective(&argocd, &file, out);
+            let levels: Vec<(String, &ConfigLevel)> = levels
+                .into_iter()
+                .flatten()
+                .map(|(file, l)| (file, &l.app))
+                .collect();
             dependencies::check_null_entries(&levels, out);
             let config = effective(levels.iter().map(|(_, l)| *l));
             check_effective(level.catalog, &app, &config, &file, out)?;
@@ -431,7 +448,7 @@ fn check_intermediate_files(
     out: &mut Findings,
 ) -> Result<()> {
     let (cluster, env) = (level.cluster, level.env);
-    for unread in ["app.yaml", "values.yaml"] {
+    for unread in LEVEL_FILE_NAMES {
         if is_file(&app_dir.join(unread))? {
             out.warn(
                 &format!("clusters/{cluster}/envs/{env}/{subpath}/{unread}"),
@@ -453,17 +470,14 @@ fn check_effective(
     file: &str,
     out: &mut Findings,
 ) -> Result<()> {
-    for field in STRING_FIELDS {
-        if let Some(Value::String(value)) = effective.get(field)
-            && value.is_empty()
-        {
-            out.push(
-                file,
-                "§8.1",
-                format!("effective configuration: `{field}` must not be empty"),
-            );
-        }
-    }
+    check_non_empty_strings(
+        effective,
+        &STRING_FIELDS,
+        "effective configuration",
+        "§8.1",
+        file,
+        out,
+    );
     let text = |field: &str| effective.get(field).and_then(Value::as_str);
     let (chart, path, url, revision) = (
         is_set(effective, "chart"),
@@ -556,14 +570,25 @@ fn check_instance_manifests(platform: &Path, dir: &Path, out: &mut Findings) -> 
     Ok(())
 }
 
-fn app_file(path: &Path, file: &str, out: &mut Findings) -> Result<AppLevel> {
-    Ok(match load(path)? {
-        Loaded::Missing => AppLevel::nothing(),
+fn config_file(
+    root: &Path,
+    dir: &Path,
+    document: &Document,
+    out: &mut Findings,
+) -> Result<ConfigLevel> {
+    let path = dir.join(document.file_name);
+    let file = relative(root, &path);
+    Ok(match load(&path)? {
+        Loaded::Missing => ConfigLevel::nothing(),
         Loaded::Unparsable(error) => {
-            out.push(file, "§8.1", format!("unparsable YAML: {error}"));
-            AppLevel::nothing()
+            out.push(
+                &file,
+                document.root_section,
+                format!("unparsable YAML: {error}"),
+            );
+            ConfigLevel::nothing()
         }
-        Loaded::Value(value) => app_level(&value, file, out),
+        Loaded::Value(value) => config_level(&value, document, &file, out),
     })
 }
 
@@ -581,7 +606,12 @@ fn check_name(name: &str, file: &str, out: &mut Findings) {
 }
 
 fn has_level_file(dir: &Path) -> Result<bool> {
-    Ok(is_file(&dir.join("app.yaml"))? || is_file(&dir.join("values.yaml"))?)
+    for name in LEVEL_FILE_NAMES {
+        if is_file(&dir.join(name))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `dir` holds `<app>/<instance>/app.yaml`.

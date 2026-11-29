@@ -1,3 +1,2 @@
 app:
   path: apps/team-quotas/jsonnet
-  project: default

@@ -1,0 +1,3 @@
+# The argocd namespace exists before Argo CD does: a null argocd discards
+# the catalogue's namespace creation and labels on this cluster.
+argocd: null

@@ -135,6 +135,7 @@ fn trlctl() -> assert_cmd::Command {
 }
 
 const WHOAMI_DEV: &str = "clusters/nonprod-1/envs/dev/apps/whoami/default/app.yaml";
+const WHOAMI_DEV_ARGOCD: &str = "clusters/nonprod-1/envs/dev/apps/whoami/default/argocd.yaml";
 const ARGOCD_PROD: &str = "clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml";
 const ARGOCD_CLUSTER: &str = "clusters/mgmt-1/apps/argocd/app.yaml";
 
@@ -435,42 +436,223 @@ fn reports_unparsable_yaml() {
 #[test]
 fn checks_app_yaml_structure() {
     let example = Example::new();
-    example.write(
-        WHOAMI_DEV,
-        "app:\n  namespace: 3\n  syncOptions:\n    - 1\nother: x\n",
-    );
+    example.write(WHOAMI_DEV, "app:\n  namespace: 3\nother: x\n");
     example.assert_finding(WHOAMI_DEV, "§8.1", "root key `other` is not allowed");
     example.assert_finding(
         WHOAMI_DEV,
         "§8.1",
         "`namespace` must be a string, found a number",
     );
-    example.assert_finding(
-        WHOAMI_DEV,
-        "§8.1",
-        "`syncOptions` must be a sequence of strings",
-    );
 }
 
 #[test]
-fn checks_ignore_differences_type() {
+fn warns_about_argocd_fields_in_app_yaml() {
+    for field in [
+        "project",
+        "syncOptions",
+        "managedNamespaceMetadata",
+        "ignoreDifferences",
+    ] {
+        // Unread, so neither the type nor the value is checked.
+        for value in ["''", "3", "null"] {
+            let example = Example::new();
+            example.write(WHOAMI_DEV, &format!("app:\n  {field}: {value}\n"));
+            example.assert_warning(
+                WHOAMI_DEV,
+                Some("§8.1"),
+                &format!("`{field}` is not read from `app.yaml`"),
+            );
+            assert_eq!(example.findings().len(), 1, "{field}: {value}");
+        }
+    }
+}
+
+#[test]
+fn ignores_unknown_keys() {
+    let example = Example::new();
+    example.write(WHOAMI_DEV, "app:\n  owner: 3\n");
+    example.write(WHOAMI_DEV_ARGOCD, "argocd:\n  namespace: 3\n");
+    assert_eq!(example.findings(), Vec::new());
+}
+
+/// An `argocd.yaml` at each of the four levels of the `whoami` instance of
+/// `dev`.
+const ARGOCD_FILES: [&str; 4] = [
+    "apps/whoami/argocd.yaml",
+    "envs/dev/apps/whoami/argocd.yaml",
+    "clusters/nonprod-1/apps/whoami/argocd.yaml",
+    WHOAMI_DEV_ARGOCD,
+];
+
+#[test]
+fn checks_argocd_yaml_structure_at_every_level() {
+    for file in ARGOCD_FILES {
+        let example = Example::new();
+        example.write(file, "argocd: {}\napp: {}\n");
+        example.assert_finding(file, "§10.5", "root key `app` is not allowed");
+        example.write(file, "- argocd\n");
+        example.assert_finding(file, "§10.5", "whose only root key is `argocd`");
+        example.write(file, "argocd: default\n");
+        example.assert_finding(file, "§12.3", "`argocd` must be a mapping");
+        example.write(file, "argocd: [\n");
+        example.assert_finding(file, "§10.5", "unparsable YAML");
+    }
+}
+
+#[test]
+fn checks_the_types_of_argocd_fields() {
+    let example = Example::new();
+    for (content, message) in [
+        (
+            "project: 1.10",
+            "`project` must be a string, found a number",
+        ),
+        (
+            "syncOptions: CreateNamespace=true",
+            "`syncOptions` must be a sequence of strings",
+        ),
+        (
+            "syncOptions: [1]",
+            "`syncOptions` must be a sequence of strings",
+        ),
+        (
+            "ignoreDifferences: [/spec/replicas]",
+            "`ignoreDifferences` must be a sequence of mappings",
+        ),
+        (
+            "managedNamespaceMetadata: []",
+            "`managedNamespaceMetadata` must be a mapping, found a sequence",
+        ),
+    ] {
+        example.write(WHOAMI_DEV_ARGOCD, &format!("argocd:\n  {content}\n"));
+        example.assert_finding(WHOAMI_DEV_ARGOCD, "§12.3", message);
+    }
+}
+
+#[test]
+fn accepts_an_argocd_yaml_contributing_nothing_or_null() {
+    let example = Example::new();
+    for content in [
+        "",
+        "# no override\n",
+        "{}\n",
+        "argocd: {}\n",
+        "argocd:\n",
+        "argocd:\n  project: null\n  syncOptions: null\n  ignoreDifferences: null\n  \
+         managedNamespaceMetadata: null\n",
+    ] {
+        example.write(WHOAMI_DEV_ARGOCD, content);
+        assert_eq!(example.findings(), Vec::new(), "{content:?}");
+    }
+}
+
+#[test]
+fn rejects_an_empty_effective_project() {
+    for file in ARGOCD_FILES {
+        let example = Example::new();
+        for other in ARGOCD_FILES {
+            example.write(other, "");
+        }
+        example.write(file, "argocd:\n  project: ''\n");
+        example.assert_finding(WHOAMI_DEV, "§12.3", "`project` must not be empty");
+    }
+}
+
+#[test]
+fn combines_argocd_yaml_from_the_least_specific_level() {
+    for over in ["project: default", "project: null"] {
+        let example = Example::new();
+        example.write(
+            "envs/dev/apps/whoami/argocd.yaml",
+            "argocd:\n  project: ''\n",
+        );
+        example.write(WHOAMI_DEV_ARGOCD, &format!("argocd:\n  {over}\n"));
+        assert_eq!(example.findings(), Vec::new(), "{over}");
+    }
+}
+
+#[test]
+fn a_null_argocd_discards_the_less_specific_levels() {
     let example = Example::new();
     example.write(
-        WHOAMI_DEV,
-        "app:\n  ignoreDifferences:\n    - /spec/replicas\n",
+        "envs/dev/apps/whoami/argocd.yaml",
+        "argocd:\n  project: ''\n",
     );
-    example.assert_finding(
-        WHOAMI_DEV,
-        "§8.1",
-        "`ignoreDifferences` must be a sequence of mappings",
-    );
+    example.write(WHOAMI_DEV_ARGOCD, "argocd: null\n");
+    assert_eq!(example.findings(), Vec::new());
 }
 
 #[test]
-fn accepts_null_ignore_differences() {
+fn a_null_app_keeps_argocd() {
+    let example = Example::inheriting_argocd();
+    example.write("apps/argocd/argocd.yaml", "argocd:\n  project: ''\n");
+    example.write(ARGOCD_CLUSTER, "app: null\n");
+    example.write(
+        ARGOCD_PROD,
+        "app:\n  url: ghcr.io/argoproj/argo-helm\n  chart: argo-cd\n  revision: 10.11.6\n",
+    );
+    example.remove("clusters/mgmt-1/apps/argocd/argocd.yaml");
+    example.remove("clusters/mgmt-1/envs/prod/apps/argocd/default/argocd.yaml");
+    example.assert_finding(ARGOCD_PROD, "§12.3", "`project` must not be empty");
+}
+
+#[test]
+fn a_null_argocd_keeps_app() {
     let example = Example::new();
-    example.write(WHOAMI_DEV, "app:\n  ignoreDifferences: null\n");
+    example.write("envs/dev/apps/whoami/app.yaml", "app:\n  namespace: ''\n");
+    example.write(WHOAMI_DEV_ARGOCD, "argocd: null\n");
+    example.assert_finding(WHOAMI_DEV, "§8.1", "`namespace` must not be empty");
+}
+
+#[test]
+fn reads_argocd_yaml_without_an_app_yaml_beside_it() {
+    let example = Example::new();
+    for file in [
+        "envs/qa/apps/whoami/argocd.yaml",
+        "clusters/prod-eu-1/apps/katib/argocd.yaml",
+    ] {
+        example.write(file, "argocd: default\n");
+        example.assert_finding(file, "§12.3", "`argocd` must be a mapping");
+    }
+}
+
+#[test]
+fn argocd_yaml_makes_neither_an_app_nor_an_instance() {
+    let example = Example::new();
+    example.write("apps/ghost/argocd.yaml", "argocd: default\n");
+    example.write(
+        "clusters/nonprod-1/envs/dev/apps/ghost/default/argocd.yaml",
+        "argocd: default\n",
+    );
     assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn warns_about_a_misplaced_argocd_yaml() {
+    for (file, finding, section, fragment) in [
+        (
+            "envs/dev/whoami/argocd.yaml",
+            "envs/dev/whoami/",
+            "§5",
+            "lives under `envs/dev/apps/whoami/`",
+        ),
+        (
+            "clusters/nonprod-1/whoami/argocd.yaml",
+            "clusters/nonprod-1/whoami/",
+            "§5",
+            "lives under `clusters/nonprod-1/apps/whoami/`",
+        ),
+        (
+            "clusters/nonprod-1/envs/dev/apps/whoami/argocd.yaml",
+            "clusters/nonprod-1/envs/dev/apps/whoami/argocd.yaml",
+            "§7.3",
+            "`envs/dev/apps/whoami/argocd.yaml`",
+        ),
+    ] {
+        let example = Example::new();
+        example.write(file, "argocd: {}\n");
+        example.assert_warning(finding, Some(section), fragment);
+    }
 }
 
 #[test]

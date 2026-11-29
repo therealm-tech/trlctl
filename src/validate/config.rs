@@ -6,12 +6,11 @@ use anyhow::{Context, Result};
 use serde_yaml_ng::{Mapping, Value};
 use tracing::debug;
 
-use super::{Findings, unreadable};
+use super::{Findings, argocd, unreadable};
 use crate::urls::{is_git_url, without_credentials};
 
 /// The `app.yaml` fields whose type is a string (layout specification §8.1).
-pub(super) const STRING_FIELDS: [&str; 6] =
-    ["url", "chart", "path", "revision", "project", "namespace"];
+pub(super) const STRING_FIELDS: [&str; 5] = ["url", "chart", "path", "revision", "namespace"];
 
 pub(super) enum Loaded {
     Missing,
@@ -44,107 +43,173 @@ pub(super) fn load(path: &Path) -> Result<Loaded> {
     })
 }
 
-/// What one `app.yaml` level brings to the effective configuration.
-pub(super) enum AppLevel {
-    /// `app: null`, which discards the less specific levels.
+/// What the file of one level brings to an effective configuration.
+pub(super) enum ConfigLevel {
+    /// A null root key, which discards the less specific levels.
     Discard,
     /// Empty when the level contributes nothing.
     Override(Mapping),
 }
 
-impl AppLevel {
+impl ConfigLevel {
     pub(super) fn nothing() -> Self {
         Self::Override(Mapping::new())
     }
 }
 
-/// The level an `app.yaml` document describes, after reporting what breaks
-/// the layout specification §8.1.
-pub(super) fn app_level(value: &Value, file: &str, out: &mut Findings) -> AppLevel {
+/// A kind of file read at every level of an instance.
+pub(super) struct Document {
+    pub file_name: &'static str,
+    pub root_key: &'static str,
+    /// The section requiring the root key to be the only one.
+    pub root_section: &'static str,
+    /// The section requiring the root key to hold a mapping.
+    pub mapping_section: &'static str,
+    pub check_fields: fn(&Mapping, &str, &mut Findings),
+}
+
+pub(super) const APP: Document = Document {
+    file_name: "app.yaml",
+    root_key: "app",
+    root_section: "§8.1",
+    mapping_section: "§8.1",
+    check_fields: check_app_fields,
+};
+
+/// The level a document describes, after reporting what breaks its shape.
+pub(super) fn config_level(
+    value: &Value,
+    document: &Document,
+    file: &str,
+    out: &mut Findings,
+) -> ConfigLevel {
+    let key = document.root_key;
     let root = match value {
-        Value::Null => return AppLevel::nothing(),
+        Value::Null => return ConfigLevel::nothing(),
         Value::Mapping(root) => root,
         _ => {
             out.push(
                 file,
-                "§8.1",
-                "the document must be a mapping whose only root key is `app`",
+                document.root_section,
+                format!("the document must be a mapping whose only root key is `{key}`"),
             );
-            return AppLevel::nothing();
+            return ConfigLevel::nothing();
         }
     };
-    for key in root.keys().filter(|key| key.as_str() != Some("app")) {
-        out.push(
-            file,
-            "§8.1",
-            format!(
-                "root key `{}` is not allowed: `app` is the only root key",
-                display(key)
-            ),
-        );
-    }
-    match root.get("app") {
-        None => AppLevel::nothing(),
-        Some(Value::Null) => AppLevel::Discard,
-        Some(Value::Mapping(app)) => {
-            check_field_types(app, file, out);
-            AppLevel::Override(app.clone())
+    check_only_root_key(root, key, document.root_section, file, out);
+    match root.get(key) {
+        None => ConfigLevel::nothing(),
+        Some(Value::Null) => ConfigLevel::Discard,
+        Some(Value::Mapping(fields)) => {
+            (document.check_fields)(fields, file, out);
+            ConfigLevel::Override(fields.clone())
         }
         Some(other) => {
             out.push(
                 file,
-                "§8.1",
-                format!("`app` must be a mapping, found {}", kind(other)),
+                document.mapping_section,
+                format!("`{key}` must be a mapping, found {}", kind(other)),
             );
-            AppLevel::nothing()
+            ConfigLevel::nothing()
         }
     }
 }
 
-fn check_field_types(app: &Mapping, file: &str, out: &mut Findings) {
-    for field in STRING_FIELDS {
-        match app.get(field) {
+fn check_only_root_key(
+    root: &Mapping,
+    allowed: &str,
+    section: &str,
+    file: &str,
+    out: &mut Findings,
+) {
+    for key in root.keys().filter(|key| key.as_str() != Some(allowed)) {
+        out.push(
+            file,
+            section,
+            format!(
+                "root key `{}` is not allowed: `{allowed}` is the only root key",
+                display(key)
+            ),
+        );
+    }
+}
+
+pub(super) fn check_strings(
+    fields: &Mapping,
+    names: &[&str],
+    section: &str,
+    file: &str,
+    out: &mut Findings,
+) {
+    for name in names {
+        match fields.get(*name) {
             None | Some(Value::Null | Value::String(_)) => {}
             Some(other) => out.push(
                 file,
-                "§8.1",
-                format!("`{field}` must be a string, found {}", kind(other)),
+                section,
+                format!("`{name}` must be a string, found {}", kind(other)),
             ),
         }
     }
-    match app.get("syncOptions") {
-        None | Some(Value::Null) => {}
-        Some(Value::Sequence(items)) if items.iter().all(Value::is_string) => {}
-        Some(_) => out.push(file, "§8.1", "`syncOptions` must be a sequence of strings"),
-    }
-    match app.get("ignoreDifferences") {
-        None | Some(Value::Null) => {}
-        Some(Value::Sequence(items)) if items.iter().all(Value::is_mapping) => {}
-        Some(_) => out.push(
-            file,
-            "§8.1",
-            "`ignoreDifferences` must be a sequence of mappings",
-        ),
-    }
-    match app.get("managedNamespaceMetadata") {
+}
+
+pub(super) fn check_mapping(
+    fields: &Mapping,
+    name: &str,
+    section: &str,
+    file: &str,
+    out: &mut Findings,
+) {
+    match fields.get(name) {
         None | Some(Value::Null | Value::Mapping(_)) => {}
         Some(other) => out.push(
             file,
-            "§8.1",
-            format!(
-                "`managedNamespaceMetadata` must be a mapping, found {}",
-                kind(other)
-            ),
+            section,
+            format!("`{name}` must be a mapping, found {}", kind(other)),
         ),
     }
-    match app.get("dependencies") {
-        None | Some(Value::Null) => {}
-        Some(Value::Mapping(entries)) => check_dependency_types(entries, file, out),
-        Some(other) => out.push(
-            file,
-            "§8.1",
-            format!("`dependencies` must be a mapping, found {}", kind(other)),
-        ),
+}
+
+pub(super) fn check_non_empty_strings(
+    effective: &Mapping,
+    names: &[&str],
+    configuration: &str,
+    section: &str,
+    file: &str,
+    out: &mut Findings,
+) {
+    for name in names {
+        if let Some(Value::String(value)) = effective.get(*name)
+            && value.is_empty()
+        {
+            out.push(
+                file,
+                section,
+                format!("{configuration}: `{name}` must not be empty"),
+            );
+        }
+    }
+}
+
+fn check_app_fields(app: &Mapping, file: &str, out: &mut Findings) {
+    check_strings(app, &STRING_FIELDS, "§8.1", file, out);
+    check_mapping(app, "dependencies", "§8.1", file, out);
+    if let Some(Value::Mapping(entries)) = app.get("dependencies") {
+        check_dependency_types(entries, file, out);
+    }
+    // §8.1 leaves unknown keys unread, so these are no error; their settings
+    // would silently not apply.
+    for field in argocd::FIELDS {
+        if app.contains_key(field) {
+            out.warn(
+                file,
+                Some("§8.1"),
+                format!(
+                    "`{field}` is not read from `app.yaml`: the Argo CD binding reads it from \
+                     `argocd.yaml` (§12.3)"
+                ),
+            );
+        }
     }
 }
 
@@ -186,12 +251,12 @@ fn check_dependency_types(entries: &Mapping, file: &str, out: &mut Findings) {
 
 /// The effective configuration of `levels`, from least to most specific
 /// (layout specification §10.2).
-pub(super) fn effective<'a>(levels: impl IntoIterator<Item = &'a AppLevel>) -> Mapping {
+pub(super) fn effective<'a>(levels: impl IntoIterator<Item = &'a ConfigLevel>) -> Mapping {
     let mut effective = Mapping::new();
     for level in levels {
         match level {
-            AppLevel::Discard => effective.clear(),
-            AppLevel::Override(app) => merge(&mut effective, app),
+            ConfigLevel::Discard => effective.clear(),
+            ConfigLevel::Override(app) => merge(&mut effective, app),
         }
     }
     effective
@@ -248,16 +313,7 @@ pub(super) fn cluster_repos(value: &Value, file: &str, out: &mut Findings) -> Op
         );
         return None;
     };
-    for key in root.keys().filter(|key| key.as_str() != Some("repo")) {
-        out.push(
-            file,
-            "§9",
-            format!(
-                "root key `{}` is not allowed: `repo` is the only root key",
-                display(key)
-            ),
-        );
-    }
+    check_only_root_key(root, "repo", "§9", file, out);
     let Some(Value::Mapping(repo)) = root.get("repo") else {
         out.push(
             file,
@@ -332,7 +388,7 @@ fn display(key: &Value) -> String {
     )
 }
 
-fn kind(value: &Value) -> &'static str {
+pub(super) fn kind(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
         Value::Bool(_) => "a boolean",
@@ -348,14 +404,14 @@ fn kind(value: &Value) -> &'static str {
 mod tests {
     use serde_yaml_ng::{Mapping, Value};
 
-    use super::{AppLevel, effective, merge};
+    use super::{ConfigLevel, effective, merge};
 
     fn mapping(yaml: &str) -> Mapping {
         serde_yaml_ng::from_str(yaml).unwrap()
     }
 
-    fn level(yaml: &str) -> AppLevel {
-        AppLevel::Override(mapping(yaml))
+    fn level(yaml: &str) -> ConfigLevel {
+        ConfigLevel::Override(mapping(yaml))
     }
 
     #[test]
@@ -434,7 +490,7 @@ mod tests {
     fn a_discarding_level_keeps_only_the_more_specific_ones() {
         let levels = [
             level("chart: c\nnamespace: x"),
-            AppLevel::Discard,
+            ConfigLevel::Discard,
             level("revision: v1"),
         ];
         assert_eq!(effective(&levels), mapping("revision: v1"));

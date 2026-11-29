@@ -4,7 +4,8 @@
 
 `trlctl` is a one-shot command-line tool with two commands, both run on local
 checkouts of a layout that follows the
-[THEREALM GitOps layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md):
+[THEREALM GitOps layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md),
+of which it implements the core and the Argo CD binding:
 `init` writes a layout's skeleton, `validate` reads a layout and reports what
 breaks the specification. It works offline and holds no state between runs. It
 does not render the layout into Argo CD objects, talk to Argo CD or a cluster,
@@ -18,6 +19,7 @@ flowchart LR
     init["init<br/>src/init.rs"]
     validate["validate<br/>src/validate.rs"]
     config["validate/config<br/>src/validate/config.rs"]
+    argocd["validate/argocd<br/>src/validate/argocd.rs"]
     source["validate/source<br/>src/validate/source.rs"]
     urls["urls<br/>src/urls.rs"]
     names["names<br/>src/names.rs"]
@@ -30,6 +32,9 @@ flowchart LR
   init -->|"to_https, is_git_url"| urls
   init -->|"is_valid_name"| names
   validate -->|"load, merge, field types"| config
+  validate -->|"argocd.yaml checks"| argocd
+  argocd -->|"field type checks"| config
+  config -->|"binding field names"| argocd
   validate -->|"source without url"| source
   validate -->|"same_repository, URL forms"| urls
   validate -->|"is_valid_name"| names
@@ -62,9 +67,13 @@ they test.
   and a message; the findings are kept in a sorted set, so the output is
   deterministic and a problem reached from several instances is reported once.
 - **[`src/validate/config.rs`](src/validate/config.rs)** — the configuration
-  files: loading YAML (missing, unparsable or parsed), the shape and field
-  types of an `app.yaml` (§8.1), the override of one level by the next
-  (§10.2), and the repositories a `cluster.yaml` names (§9).
+  files: loading YAML (missing, unparsable or parsed), the single root key of
+  an `app.yaml` or a binding file (§8.1, §10.5), the field types of an
+  `app.yaml` (§8.1), the override of one level by the next (§10.2), and the
+  repositories a `cluster.yaml` names (§9).
+- **[`src/validate/argocd.rs`](src/validate/argocd.rs)** — the Argo CD
+  binding: the field types of an `argocd.yaml` and what its effective
+  configuration must hold (§12.3).
 - **[`src/validate/dependencies.rs`](src/validate/dependencies.rs)** — the
   `dependencies` of the instances of one env on one cluster (§8.5): which
   instances each entry designates, and the groups of instances that depend on
@@ -114,10 +123,14 @@ platform, and reads them in this order:
 
 1. **The catalogue**: each `apps/<app>/` holding an `app.yaml` is an app, whose
    `app.yaml` sets exactly one of `chart` and `path`.
-2. **The env level**: `envs/<env>/apps/<app>/app.yaml`.
+2. **The env level**: `envs/<env>/apps/<app>/`.
 3. **Each cluster**, `clusters/<cluster>/`: its `cluster.yaml`, its cluster×app
-   level `clusters/<cluster>/apps/<app>/app.yaml`, then each instance
-   `clusters/<cluster>/envs/<env>/apps/<app>/<instance>/app.yaml`.
+   level `clusters/<cluster>/apps/<app>/`, then each instance
+   `clusters/<cluster>/envs/<env>/apps/<app>/<instance>/`, which exists when it
+   holds an `app.yaml`.
+
+At every level, `app.yaml` and `argocd.yaml` are read from the level's
+directory. At the env and cluster×app levels, neither needs the other.
 
 Only `apps/` and `envs/` are read under `clusters/<cluster>/`, and only
 `apps/` under `envs/<env>/` and `clusters/<cluster>/envs/<env>/`. Anything else
@@ -125,12 +138,12 @@ there is ignored, with a warning when it looks like a misplaced part of the
 layout, since nothing in it gets deployed or applied:
 
 - a directory of `clusters/<cluster>/` holding instances, or the cluster×app
-  `app.yaml` or `values.yaml` of an app of the catalogue;
+  `app.yaml`, `values.yaml` or `argocd.yaml` of an app of the catalogue;
 - a directory of `envs/<env>/` holding the env level of an app of the
   catalogue;
 - a directory of `clusters/<cluster>/envs/<env>/` holding instances.
 
-An `app.yaml` or a `values.yaml` between the env and the instance, in
+An `app.yaml`, `values.yaml` or `argocd.yaml` between the env and the instance, in
 `clusters/<cluster>/envs/<env>/apps/<app>/` or in the directory of an app of
 the catalogue directly under `clusters/<cluster>/envs/<env>/`, gets a warning
 too: no configuration level sits there.
@@ -142,6 +155,11 @@ overridden by `envs/<env>/apps/<app>/app.yaml`, then by
 replaces the one below it. A null removes its key, and `app: null` discards
 every less specific level, whereas an empty file or `app: {}` contributes
 nothing.
+The effective `argocd` configuration combines the `argocd.yaml` files of the
+same levels by the same rules, apart from the `app.yaml` ones: a null root key
+discards the less specific levels of its own file only. A `project` it sets
+must not be empty; the other fields are checked for their type alone, since
+Argo CD receives them as they are.
 `check_effective` then checks the combination of `chart`, `path`, `url` and
 `revision`. A source with `path` and no `url` lives in the repo catalogue, so
 it is checked there by [`src/validate/source.rs`](src/validate/source.rs).
@@ -169,6 +187,11 @@ that is likely a mistake or that Argo CD will fail on: a source path that does
 not exist, a misplaced directory, a `repo.platform.url` that is not `origin`.
 Warnings never change the exit status, so a layout the specification accepts
 never fails a pipeline on a heuristic.
+
+A `project`, `syncOptions`, `managedNamespaceMetadata` or `ignoreDifferences`
+key in an `app.yaml` is such a warning: the specification leaves a key it does
+not list unread, so the layout conforms, while the setting its author wrote
+does not apply. Other unknown keys are ignored in silence.
 
 **Exit statuses.** `1` is reserved for a layout with violations; `2` means the
 tool could not do its job — bad usage, an unreadable file or directory, `init`
