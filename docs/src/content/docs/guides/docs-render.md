@@ -18,8 +18,7 @@ their relative links rewritten.
 
 It takes the same `--catalog` and `--platform` as
 [`validate`](/guides/validate/), and refuses a layout with a violation like
-[`docs export`](/guides/docs-export/). The [example layout](/example/) is
-the specification's worked example, rendered with the `starlight` preset.
+[`docs export`](/guides/docs-export/).
 
 ## Presets
 

@@ -6,7 +6,6 @@ import starlightLlmsTxt from "starlight-llms-txt";
 import { baseLinks } from "./src/base-links.ts";
 import { buildTarget } from "./src/build-target.ts";
 import { llmsVersionNote } from "./src/docs-versions.ts";
-import { exampleLayout } from "./src/example-layout.ts";
 
 const base = buildTarget?.current.path ?? "/";
 const site = "https://trlctl.therealm.tech";
@@ -20,7 +19,6 @@ export default defineConfig({
 		processor: satteri({ mdastPlugins: [baseLinks(base)] }),
 	},
 	integrations: [
-		exampleLayout(),
 		starlight({
 			title: "trlctl",
 			description:
@@ -42,11 +40,6 @@ export default defineConfig({
 			sidebar: [
 				{ label: "Guides", items: [{ autogenerate: { directory: "guides" } }] },
 				{ label: "Reference", items: [{ autogenerate: { directory: "reference" } }] },
-				{
-					label: "Example layout",
-					collapsed: true,
-					items: [{ autogenerate: { directory: "example" } }],
-				},
 			],
 			plugins: [
 				starlightLinksValidator(),
