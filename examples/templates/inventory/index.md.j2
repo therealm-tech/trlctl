@@ -1,0 +1,10 @@
+{% extends "_base.md.j2" %}
+{% block body %}
+Every instance of the layout, with what it deploys and at which revision.
+
+| Instance | Source | Revision | Namespace | Dependencies |
+| --- | --- | --- | --- | ---: |
+{% for id, instance in model.instances | items %}
+| [{{ id }}]({{ link("instance", id) }}) | {{ instance.source.type or "remote" }} `{{ instance.source.chart or instance.source.path }}` | `{{ instance.source.revision }}` | {{ instance.config.effective.namespace or "—" }} | {{ instance.dependencies | length }} |
+{% endfor %}
+{% endblock %}

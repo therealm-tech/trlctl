@@ -1,0 +1,12 @@
+{% if instance.dependencies or instance.dependents %}
+## Dependencies
+
+| Direction | Instance |
+| --- | --- |
+{% for id in instance.dependencies %}
+| depends on | [{{ id }}]({{ link("instance", id) }}) |
+{% endfor %}
+{% for id in instance.dependents %}
+| needed by | [{{ id }}]({{ link("instance", id) }}) |
+{% endfor %}
+{% endif %}

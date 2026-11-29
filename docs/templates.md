@@ -43,8 +43,9 @@ Every document of the model, a `README.md`, a `BOOTSTRAP.md` or a page of
 level-one heading, else its file name) and `output` (the path of its page,
 `null` for a `README.md` or a `BOOTSTRAP.md`, which have none).
 
-Using an undefined variable or attribute is an error, which names the
-template.
+Printing an undefined variable, or reading an attribute of one, is an error
+that names the template. Testing one with `if`, `or` or the `default` filter
+is not, since the fields of an effective configuration are optional.
 
 ## Filters and functions
 

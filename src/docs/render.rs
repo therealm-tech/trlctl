@@ -689,7 +689,7 @@ fn collect_documents(value: &Value, out: &mut Vec<Value>) {
 
 fn environment(sources: &Sources, site: &Arc<Site>) -> Result<Environment<'static>> {
     let mut env = Environment::new();
-    env.set_undefined_behavior(UndefinedBehavior::Strict);
+    env.set_undefined_behavior(UndefinedBehavior::SemiStrict);
     env.set_syntax(
         SyntaxConfig::builder()
             .trim_blocks(true)
