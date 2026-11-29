@@ -18,6 +18,7 @@ export default defineConfig({
 		mermaid(),
 		starlight({
 			title: settings.title,
+			routeMiddleware: "./src/route-data.mjs",
 			sidebar: [{ label: "Layout", items: [{ autogenerate: { directory: "layout" } }] }],
 			plugins: [starlightLinksValidator()],
 		}),

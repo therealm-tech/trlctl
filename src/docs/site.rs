@@ -9,7 +9,7 @@ use crate::validate::{entries, is_dir};
 
 /// The files of the site, by path, as committed under `src/docs/site/`.
 /// `package.json` names the layout roots with placeholders.
-const FILES: [(&str, &str); 8] = [
+const FILES: [(&str, &str); 10] = [
     ("package.json", include_str!("site/package.json")),
     ("package-lock.json", include_str!("site/package-lock.json")),
     ("astro.config.mjs", include_str!("site/astro.config.mjs")),
@@ -23,6 +23,11 @@ const FILES: [(&str, &str); 8] = [
         "src/content.config.mjs",
         include_str!("site/src/content.config.mjs"),
     ),
+    (
+        "src/route-data.mjs",
+        include_str!("site/src/route-data.mjs"),
+    ),
+    ("src/sidebar.mjs", include_str!("site/src/sidebar.mjs")),
     (
         "src/content/docs/index.md",
         include_str!("site/src/content/docs/index.md"),

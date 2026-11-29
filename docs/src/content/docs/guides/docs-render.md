@@ -30,8 +30,11 @@ trlctl docs render --out docs/layout
 ```
 
 Or as the pages of a [Starlight](https://starlight.astro.build) site, with
-their frontmatter and links to its routes; the Mermaid diagram needs a Mermaid
-plugin in the site. `--route-base` names the route the output directory is
+their frontmatter and links to its routes. The frontmatter holds each page's
+title and, but for the `docs/` documents, a short `sidebar.label`: the name of
+the app, env or cluster, the app of an instance, followed by `/<instance>` when
+it is not named `default`, and *Overview* for the layout's page. The Mermaid
+diagram needs a Mermaid plugin in the site. `--route-base` names the route the output directory is
 served at, so that links between pages are root-absolute, `/layout/envs/dev/`,
 as Starlight's link validator requires, and the site adds its own `base`:
 

@@ -146,12 +146,38 @@ fn writes_starlight_frontmatter_and_route_links() {
     site.render(Templates::Preset(Preset::Starlight), LinkStyle::Routes)
         .unwrap();
     let page = site.read(WHOAMI_PROD);
-    assert!(page.starts_with("---\ntitle: \"prod-eu-1/prod/whoami/default\"\n---\n"));
+    assert!(page.starts_with(
+        "---\ntitle: \"prod-eu-1/prod/whoami/default\"\nsidebar:\n  label: \"whoami\"\n---\n"
+    ));
+    for (path, label) in [
+        ("index.md", "Overview"),
+        ("catalog/apps/whoami/index.md", "whoami"),
+        ("envs/prod/index.md", "prod"),
+        ("clusters/mgmt-1/index.md", "mgmt-1"),
+    ] {
+        let frontmatter = format!("\nsidebar:\n  label: \"{label}\"\n---\n");
+        assert!(site.read(path).contains(&frontmatter), "{path}");
+    }
     assert!(!page.contains("\n# "));
     assert!(page.contains("[prod-eu-1](../../../../../)"));
     let doc = site.read("catalog/apps/whoami/docs/troubleshooting.md");
     assert!(doc.starts_with("---\ntitle: \"Troubleshooting whoami\"\n---\n"));
     assert!(!doc.contains("# Troubleshooting whoami"));
+}
+
+#[test]
+fn labels_a_named_instance_with_its_app_and_name() {
+    let site = Site::new();
+    let instances = site
+        .root
+        .join("clusters/prod-eu-1/envs/prod/apps/team-quotas");
+    fs::rename(instances.join("default"), instances.join("blue")).unwrap();
+    site.render(Templates::Preset(Preset::Starlight), LinkStyle::Routes)
+        .unwrap();
+    assert!(
+        site.read("clusters/prod-eu-1/envs/prod/apps/team-quotas/blue/index.md")
+            .contains("\n  label: \"team-quotas/blue\"\n")
+    );
 }
 
 #[test]

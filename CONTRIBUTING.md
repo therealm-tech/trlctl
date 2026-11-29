@@ -111,7 +111,8 @@ npm --prefix src/docs/site install
 task site:test
 ```
 
-`task site:test` creates the site for a copy of
+`task site:test` runs the tests of the site's sidebar, in
+[`tests/site/`](tests/site/), then creates the site for a copy of
 [`tests/fixtures/example/`](tests/fixtures/example/), installs it with
 `npm ci` and builds it, link validation included; the `site-test` job of
 `quality.yaml` runs it.

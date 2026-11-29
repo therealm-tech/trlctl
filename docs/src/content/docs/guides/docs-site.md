@@ -50,11 +50,24 @@ builds the static site into `dist/`, and fails on a broken internal link.
 - `package.json` and `package-lock.json`, which pin Astro, Starlight, the
   link validator and the Mermaid integration that draws the dependency
   graph, at versions trlctl's own tests build with;
-- `astro.config.mjs`, which reads `trlctl-site.json` and lists the rendered
-  pages under a *Layout* sidebar group;
+- `astro.config.mjs`, which reads `trlctl-site.json`, and a route
+  middleware that builds the [sidebar](#the-sidebar) of the rendered pages;
 - `src/content/docs/index.md`, the home page, next to which your own pages go;
 - a `.gitignore` that leaves out the dependencies, the build, and the rendered
   pages, which come from the layout.
+
+## The sidebar
+
+The sidebar starts with the layout's overview, then lists the rendered pages
+by what they document, under *Apps*, *Envs*, *Clusters* and *Docs*:
+
+- an app or an env is a link, or a group when it has documents of its own;
+- a cluster is a group of its page and its envs, each listing its instances by
+  app, followed by `/<instance>` for an instance not named `default`;
+- a document of `docs/` sits with the closest app, env, cluster or cluster env
+  it belongs to, and under *Docs* otherwise.
+
+`src/sidebar.mjs` builds it from the pages' routes under `/layout/`.
 
 The rendered pages link each other by root-absolute routes, `/layout/…`, which
 the site prefixes with its base. Link your own pages the same way.
