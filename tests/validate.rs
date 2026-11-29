@@ -868,6 +868,59 @@ fn reads_only_the_designated_source() {
 }
 
 #[test]
+fn ignores_the_jsonnet_of_an_app_with_a_chart_source() {
+    let example = Example::new();
+    for file in [
+        "apps/whoami/jsonnet/main.jsonnet",
+        "apps/whoami/charts/whoami/files/dashboard.jsonnet",
+    ] {
+        example.write(file, "import '../../../../../x.libsonnet'\n");
+    }
+    assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn ignores_the_jsonnet_of_an_app_with_a_kustomize_source() {
+    let example = Example::new();
+    for file in [
+        "apps/katib/jsonnet/old.jsonnet",
+        "apps/katib/manifests/old.jsonnet",
+    ] {
+        example.write(file, "import '../../x.libsonnet'\n");
+    }
+    assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn ignores_the_jsonnet_below_plain_manifests() {
+    let example = Example::manifests();
+    example.write(
+        "apps/team-quotas/manifests/quota.yaml",
+        "kind: ResourceQuota\n",
+    );
+    for file in [
+        "apps/team-quotas/manifests/nested/old.jsonnet",
+        "apps/team-quotas/manifests/old.libsonnet",
+    ] {
+        example.write(file, "import '../../../x.libsonnet'\n");
+    }
+    assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn checks_a_jsonnet_file_only_once_the_source_reaches_it() {
+    let example = Example::new();
+    let file = "apps/team-quotas/jsonnet/nested/helper.libsonnet";
+    example.write(file, "import '../../../katib/x.libsonnet'\n");
+    assert_eq!(example.findings(), Vec::new());
+    example.write(
+        "apps/team-quotas/jsonnet/main.jsonnet",
+        "import 'nested/helper.libsonnet'\n",
+    );
+    example.assert_finding(file, "§8.2", "reads files outside `apps/team-quotas/`");
+}
+
+#[test]
 fn follows_imports_out_of_the_source_within_the_app() {
     let example = Example::manifests();
     example.write(
