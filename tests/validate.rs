@@ -22,18 +22,23 @@ impl Example {
         Self { _dir: dir, root }
     }
 
-    /// The worked example, with `team-quotas` as a Jsonnet source using `lib/`.
-    fn jsonnet() -> Self {
+    /// The worked example with an empty `argocd` instance on `mgmt-1`, which
+    /// inherits the catalogue level.
+    fn inheriting_argocd() -> Self {
+        let example = Self::new();
+        example.remove(ARGOCD_CLUSTER);
+        example.write(ARGOCD_PROD, "");
+        assert_eq!(example.findings(), Vec::new());
+        example
+    }
+
+    /// The worked example with `team-quotas` as a plain `manifests/` source.
+    fn manifests() -> Self {
         let example = Self::new();
         example.write(
             "apps/team-quotas/app.yaml",
-            "app:\n  path: apps/team-quotas/jsonnet\n",
+            "app:\n  path: apps/team-quotas/manifests\n",
         );
-        example.write(
-            "apps/team-quotas/jsonnet/main.jsonnet",
-            "local team = import 'team.libsonnet';\n[]\n",
-        );
-        example.write("lib/team.libsonnet", "{}\n");
         example
     }
 
@@ -129,8 +134,8 @@ fn trlctl() -> assert_cmd::Command {
     cmd
 }
 
-const WHOAMI_DEV: &str = "clusters/nonprod-1/envs/dev/whoami/default/app.yaml";
-const ARGOCD_PROD: &str = "clusters/mgmt-1/envs/prod/argocd/default/app.yaml";
+const WHOAMI_DEV: &str = "clusters/nonprod-1/envs/dev/apps/whoami/default/app.yaml";
+const ARGOCD_PROD: &str = "clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml";
 const ARGOCD_CLUSTER: &str = "clusters/mgmt-1/apps/argocd/app.yaml";
 
 #[test]
@@ -145,7 +150,10 @@ fn rejects_invalid_names() {
         "apps/Bad_App/app.yaml",
         "app:\n  path: apps/Bad_App/manifests\n",
     );
-    example.write("clusters/nonprod-1/envs/QA/whoami/default/app.yaml", "");
+    example.write(
+        "clusters/nonprod-1/envs/QA/apps/whoami/default/app.yaml",
+        "",
+    );
     example.write("clusters/nonprod-1/apps/Who_Ami/values.yaml", "");
     example.assert_finding("apps/Bad_App/", "§5", "not a valid name");
     example.assert_finding("clusters/nonprod-1/envs/QA/", "§5", "not a valid name");
@@ -155,13 +163,16 @@ fn rejects_invalid_names() {
 #[test]
 fn accepts_an_env_named_like_an_app() {
     let example = Example::new();
-    example.write("clusters/nonprod-1/envs/katib/whoami/default/app.yaml", "");
+    example.write(
+        "clusters/nonprod-1/envs/katib/apps/whoami/default/app.yaml",
+        "",
+    );
     assert_eq!(example.findings(), Vec::new());
 }
 
 #[test]
 fn applies_the_cluster_app_level() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(
         "clusters/mgmt-1/apps/argocd/app.yaml",
         "app:\n  path: apps/argocd/manifests\n",
@@ -180,12 +191,19 @@ fn ignores_other_directories_under_a_cluster() {
 #[test]
 fn warns_about_instances_outside_envs() {
     let example = Example::new();
-    example.write("clusters/nonprod-1/qa/whoami/default/app.yaml", "");
-    example.assert_warning(
-        "clusters/nonprod-1/qa/",
-        Some("§5"),
-        "live under `clusters/nonprod-1/envs/qa/`",
-    );
+    for file in [
+        "qa/apps/whoami/default/app.yaml",
+        "uat/whoami/default/app.yaml",
+    ] {
+        example.write(&format!("clusters/nonprod-1/{file}"), "");
+    }
+    for env in ["qa", "uat"] {
+        example.assert_warning(
+            &format!("clusters/nonprod-1/{env}/"),
+            Some("§5"),
+            &format!("live under `clusters/nonprod-1/envs/{env}/apps/`"),
+        );
+    }
 }
 
 #[test]
@@ -202,9 +220,69 @@ fn warns_about_a_cluster_app_level_outside_apps() {
 #[test]
 fn warns_about_files_between_env_and_instance() {
     let example = Example::new();
-    let file = "clusters/nonprod-1/envs/dev/whoami/values.yaml";
+    let file = "clusters/nonprod-1/envs/dev/apps/whoami/values.yaml";
     example.write(file, "replicas: 2\n");
-    example.assert_warning(file, Some("§7.3"), "`envs/dev/whoami/values.yaml`");
+    example.assert_warning(file, Some("§7.3"), "`envs/dev/apps/whoami/values.yaml`");
+}
+
+#[test]
+fn warns_about_instances_outside_apps() {
+    let example = Example::new();
+    example.write("clusters/nonprod-1/envs/dev/ghost/default/app.yaml", "");
+    example.assert_warning(
+        "clusters/nonprod-1/envs/dev/ghost/",
+        Some("§5"),
+        "live under `clusters/nonprod-1/envs/dev/apps/ghost/`",
+    );
+}
+
+#[test]
+fn warns_about_intermediate_files_outside_apps() {
+    let example = Example::new();
+    let file = "clusters/nonprod-1/envs/dev/whoami/app.yaml";
+    example.write(file, "");
+    example.assert_warning(file, Some("§7.3"), "`envs/dev/apps/whoami/app.yaml`");
+}
+
+#[test]
+fn does_not_read_instances_outside_apps() {
+    let example = Example::new();
+    example.write(
+        "clusters/nonprod-1/envs/dev/whoami/other/app.yaml",
+        "app:\n  namespace: ''\n",
+    );
+    example.assert_warning(
+        "clusters/nonprod-1/envs/dev/whoami/",
+        Some("§5"),
+        "not deployed",
+    );
+}
+
+#[test]
+fn warns_about_an_env_level_outside_apps() {
+    let example = Example::new();
+    example.write("envs/dev/whoami/app.yaml", "app:\n  namespace: ''\n");
+    example.write("envs/prod/katib/values.yaml", "replicas: 2\n");
+    for (env, app) in [("dev", "whoami"), ("prod", "katib")] {
+        example.assert_warning(
+            &format!("envs/{env}/{app}/"),
+            Some("§5"),
+            &format!("lives under `envs/{env}/apps/{app}/`"),
+        );
+    }
+}
+
+#[test]
+fn ignores_other_files_under_an_env() {
+    let example = Example::new();
+    example.write("envs/dev/docs/README.md", "# docs\n");
+    example.write("envs/dev/ghost/values.yaml", "replicas: 2\n");
+    example.write("clusters/nonprod-1/envs/dev/notes/README.md", "# notes\n");
+    example.write(
+        "clusters/nonprod-1/envs/dev/ghost/values.yaml",
+        "replicas: 2\n",
+    );
+    assert_eq!(example.findings(), Vec::new());
 }
 
 #[test]
@@ -418,21 +496,21 @@ fn requires_one_source_in_the_catalogue() {
 
 #[test]
 fn requires_one_source_in_the_effective_configuration() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(ARGOCD_PROD, "app:\n  path: apps/argocd/manifests\n");
     example.assert_finding(ARGOCD_PROD, "§8.2", "exactly one of `chart` and `path`");
 }
 
 #[test]
 fn a_null_removes_the_value_of_a_less_specific_level() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(ARGOCD_PROD, "app:\n  chart: null\n");
     example.assert_finding(ARGOCD_PROD, "§8.2", "exactly one of `chart` and `path`");
 }
 
 #[test]
 fn a_more_specific_level_sets_a_removed_value_again() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(ARGOCD_CLUSTER, "app:\n  chart: null\n");
     example.write(ARGOCD_PROD, "app:\n  chart: argo-cd\n");
     assert_eq!(example.findings(), Vec::new());
@@ -440,7 +518,7 @@ fn a_more_specific_level_sets_a_removed_value_again() {
 
 #[test]
 fn a_level_turns_a_chart_app_into_a_path_app() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(
         ARGOCD_PROD,
         "app:\n  chart: null\n  url: null\n  revision: null\n  path: apps/argocd/manifests\n",
@@ -451,7 +529,7 @@ fn a_level_turns_a_chart_app_into_a_path_app() {
 
 #[test]
 fn a_null_app_discards_the_less_specific_levels() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(ARGOCD_CLUSTER, "app: null\n");
     example.assert_finding(ARGOCD_PROD, "§8.2", "exactly one of `chart` and `path`");
 
@@ -464,14 +542,14 @@ fn a_null_app_discards_the_less_specific_levels() {
 
 #[test]
 fn an_app_key_without_a_value_is_null() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(ARGOCD_CLUSTER, "app:\n");
     example.assert_finding(ARGOCD_PROD, "§8.2", "exactly one of `chart` and `path`");
 }
 
 #[test]
 fn a_level_without_content_discards_nothing() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     for content in ["", "# no override\n", "{}\n", "app: {}\n"] {
         example.write(ARGOCD_CLUSTER, content);
         assert_eq!(example.findings(), Vec::new(), "{content:?}");
@@ -487,7 +565,7 @@ fn rejects_empty_strings_in_the_effective_configuration() {
 
 #[test]
 fn requires_url_and_revision_with_chart() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(
         "apps/argocd/app.yaml",
         "app:\n  url: git@github.com:argoproj/argo-helm.git\n  chart: argo-cd\n",
@@ -498,7 +576,7 @@ fn requires_url_and_revision_with_chart() {
 
 #[test]
 fn rejects_an_oci_scheme() {
-    let example = Example::new();
+    let example = Example::inheriting_argocd();
     example.write(
         ARGOCD_PROD,
         "app:\n  url: oci://ghcr.io/argoproj/argo-helm\n",
@@ -510,11 +588,11 @@ fn rejects_an_oci_scheme() {
 fn rejects_a_revision_without_url() {
     let example = Example::new();
     example.write(
-        "envs/prod/whoami/app.yaml",
+        "envs/prod/apps/whoami/app.yaml",
         "app:\n  revision: whoami-0.1.0\n",
     );
     example.assert_finding(
-        "clusters/prod-eu-1/envs/prod/whoami/default/app.yaml",
+        "clusters/prod-eu-1/envs/prod/apps/whoami/default/app.yaml",
         "§8.2",
         "`revision` must not be set when `url` is not set",
     );
@@ -524,10 +602,10 @@ fn rejects_a_revision_without_url() {
 fn requires_a_git_url_and_a_revision_with_path_and_url() {
     let example = Example::new();
     example.write(
-        "clusters/nonprod-1/envs/dev/katib/default/app.yaml",
+        "clusters/nonprod-1/envs/dev/apps/katib/default/app.yaml",
         "app:\n  url: ghcr.io/org/charts\n",
     );
-    let file = "clusters/nonprod-1/envs/dev/katib/default/app.yaml";
+    let file = "clusters/nonprod-1/envs/dev/apps/katib/default/app.yaml";
     example.assert_finding(file, "§8.2", "must be a Git repository when `path` is set");
     example.assert_finding(file, "§8.2", "`path` with `url` requires `revision`");
 }
@@ -558,7 +636,7 @@ fn warns_about_a_missing_designated_directory() {
 #[test]
 fn rejects_an_app_that_is_not_in_the_catalogue() {
     let example = Example::new();
-    let file = "clusters/nonprod-1/envs/dev/ghost/default/app.yaml";
+    let file = "clusters/nonprod-1/envs/dev/apps/ghost/default/app.yaml";
     example.write(file, "");
     example.assert_finding(file, "§7.3", "`ghost` is not an app of the repo catalogue");
 }
@@ -566,7 +644,8 @@ fn rejects_an_app_that_is_not_in_the_catalogue() {
 #[test]
 fn rejects_a_kustomization_in_instance_manifests() {
     let example = Example::new();
-    let file = "clusters/prod-eu-1/envs/prod/whoami/default/manifests/extra/kustomization.yaml";
+    let file =
+        "clusters/prod-eu-1/envs/prod/apps/whoami/default/manifests/extra/kustomization.yaml";
     example.write(file, "resources:\n  - ../pod-disruption-budget.yaml\n");
     example.assert_finding(file, "§7.3", "must not contain a kustomization file");
 }
@@ -602,7 +681,7 @@ fn keeps_kustomize_sources_within_their_app() {
 
 #[test]
 fn keeps_jsonnet_imports_within_their_app() {
-    let example = Example::new();
+    let example = Example::manifests();
     example.write(
         "apps/team-quotas/manifests/main.jsonnet",
         "local other = import '../../whoami/lib/x.libsonnet';\n[]\n",
@@ -615,14 +694,8 @@ fn keeps_jsonnet_imports_within_their_app() {
 }
 
 #[test]
-fn accepts_a_jsonnet_source() {
-    let example = Example::jsonnet();
-    assert_eq!(example.findings(), Vec::new());
-}
-
-#[test]
 fn requires_a_jsonnet_file_directly_in_a_jsonnet_source() {
-    let example = Example::jsonnet();
+    let example = Example::new();
     example.remove("apps/team-quotas/jsonnet/main.jsonnet");
     example.write("apps/team-quotas/jsonnet/nested/main.jsonnet", "[]\n");
     example.assert_finding(
@@ -635,7 +708,7 @@ fn requires_a_jsonnet_file_directly_in_a_jsonnet_source() {
 #[test]
 fn rejects_a_kustomization_directly_in_a_jsonnet_source() {
     for name in ["kustomization.yaml", "kustomization.yml", "Kustomization"] {
-        let example = Example::jsonnet();
+        let example = Example::new();
         let file = format!("apps/team-quotas/jsonnet/{name}");
         example.write(&file, "resources: []\n");
         example.assert_finding(&file, "§6.6", "must not contain a kustomization file");
@@ -644,7 +717,7 @@ fn rejects_a_kustomization_directly_in_a_jsonnet_source() {
 
 #[test]
 fn ignores_a_kustomization_below_a_jsonnet_source() {
-    let example = Example::jsonnet();
+    let example = Example::new();
     example.write(
         "apps/team-quotas/jsonnet/vendor/kustomization.yaml",
         "resources: []\n",
@@ -654,7 +727,7 @@ fn ignores_a_kustomization_below_a_jsonnet_source() {
 
 #[test]
 fn rejects_a_chart_in_a_jsonnet_source() {
-    let example = Example::jsonnet();
+    let example = Example::new();
     let file = "apps/team-quotas/jsonnet/Chart.yaml";
     example.write(file, "apiVersion: v2\n");
     example.assert_finding(file, "§8.3", "`apps/team-quotas/jsonnet` must not contain");
@@ -662,7 +735,7 @@ fn rejects_a_chart_in_a_jsonnet_source() {
 
 #[test]
 fn follows_imports_through_the_libraries() {
-    let example = Example::jsonnet();
+    let example = Example::new();
     example.write("lib/team.libsonnet", "import 'nested/names.libsonnet'\n");
     example.write(
         "lib/nested/names.libsonnet",
@@ -686,7 +759,7 @@ fn follows_imports_through_the_libraries() {
 
 #[test]
 fn resolves_an_import_to_the_first_existing_file() {
-    let example = Example::jsonnet();
+    let example = Example::new();
     example.write(
         "apps/team-quotas/jsonnet/main.jsonnet",
         "import '../shared.libsonnet'\n",
@@ -704,7 +777,7 @@ fn resolves_an_import_to_the_first_existing_file() {
 
 #[test]
 fn follows_code_imports_only() {
-    let example = Example::jsonnet();
+    let example = Example::new();
     example.write("lib/script.txt", "import '../../outside'\n");
     example.write(
         "apps/team-quotas/jsonnet/main.jsonnet",
@@ -720,7 +793,7 @@ fn follows_code_imports_only() {
 
 #[test]
 fn stops_on_an_import_cycle() {
-    let example = Example::jsonnet();
+    let example = Example::new();
     example.write("lib/team.libsonnet", "import 'other.libsonnet'\n");
     example.write("lib/other.libsonnet", "import 'team.libsonnet'\n");
     assert_eq!(example.findings(), Vec::new());
@@ -728,7 +801,7 @@ fn stops_on_an_import_cycle() {
 
 #[test]
 fn keeps_the_libraries_off_the_search_path_of_manifests() {
-    let example = Example::new();
+    let example = Example::manifests();
     example.write("lib/shared.libsonnet", "{}\n");
     let file = "apps/team-quotas/manifests/main.jsonnet";
     example.write(file, "import 'shared.libsonnet'\n");
@@ -750,7 +823,11 @@ fn reads_only_the_designated_source() {
 
 #[test]
 fn follows_imports_out_of_the_source_within_the_app() {
-    let example = Example::new();
+    let example = Example::manifests();
+    example.write(
+        "apps/team-quotas/manifests/main.jsonnet",
+        "import '../lib/team.libsonnet'\n",
+    );
     example.write(
         "apps/team-quotas/lib/team.libsonnet",
         "import '../../katib/x.libsonnet'\n",

@@ -108,20 +108,29 @@ platform, and reads them in this order:
 
 1. **The catalogue**: each `apps/<app>/` holding an `app.yaml` is an app, whose
    `app.yaml` sets exactly one of `chart` and `path`.
-2. **The env level**: `envs/<env>/<app>/app.yaml`.
+2. **The env level**: `envs/<env>/apps/<app>/app.yaml`.
 3. **Each cluster**, `clusters/<cluster>/`: its `cluster.yaml`, its cluster×app
    level `clusters/<cluster>/apps/<app>/app.yaml`, then each instance
-   `clusters/<cluster>/envs/<env>/<app>/<instance>/app.yaml`.
+   `clusters/<cluster>/envs/<env>/apps/<app>/<instance>/app.yaml`.
 
-Only `apps/` and `envs/` are read under `clusters/<cluster>/`. Another
-directory there is ignored, with a warning when it holds instances or a
-cluster×app `app.yaml` or `values.yaml`, since nothing in it gets deployed. An
-`app.yaml` or a `values.yaml` in `clusters/<cluster>/envs/<env>/<app>/` gets
-the same warning: no configuration level sits between the env and the
-instance.
+Only `apps/` and `envs/` are read under `clusters/<cluster>/`, and only
+`apps/` under `envs/<env>/` and `clusters/<cluster>/envs/<env>/`. Anything else
+there is ignored, with a warning when it looks like a misplaced part of the
+layout, since nothing in it gets deployed or applied:
+
+- a directory of `clusters/<cluster>/` holding instances, or the cluster×app
+  `app.yaml` or `values.yaml` of an app of the catalogue;
+- a directory of `envs/<env>/` holding the env level of an app of the
+  catalogue;
+- a directory of `clusters/<cluster>/envs/<env>/` holding instances.
+
+An `app.yaml` or a `values.yaml` between the env and the instance, in
+`clusters/<cluster>/envs/<env>/apps/<app>/` or in the directory of an app of
+the catalogue directly under `clusters/<cluster>/envs/<env>/`, gets a warning
+too: no configuration level sits there.
 
 For each instance, the effective configuration is the catalogue `app.yaml`,
-overridden by `envs/<env>/<app>/app.yaml`, then by
+overridden by `envs/<env>/apps/<app>/app.yaml`, then by
 `clusters/<cluster>/apps/<app>/app.yaml`, then by the instance's own
 `app.yaml`; mappings combine key by key, recursively, and any other value
 replaces the one below it. A null removes its key, and `app: null` discards
@@ -190,6 +199,10 @@ price is in [Limitations](#limitations).
 
 ## Limitations
 
+- **The catalogue is read from the `--catalog` checkout**, whatever
+  `repo.catalog.revision` each `cluster.yaml` names: `validate` is offline by
+  design, so a cluster pinned to another revision is checked against the files
+  at hand.
 - **The content of `values.yaml` files is not analysed**: only where they sit.
 - **Sources with a `url` are not checked**: the chart, the repository or the
   path they designate lives outside the checkouts, and `trlctl` does not fetch.
