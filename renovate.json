@@ -5,10 +5,11 @@
   "semanticCommits": "disabled",
   "dependencyDashboard": { "enabled": true, "title": "Dependency dashboard" },
   "labels": ["dependencies"],
+  "addLabels": ["renovate"],
   "prHourlyLimit": 0,
   "prConcurrentLimit": 0,
   "minimumReleaseAge": "7 days",
-  "lockFileMaintenance": { "enabled": true },
+  "lockFileMaintenance": { "enabled": true, "schedule": ["on monday"] },
   "pre-commit": { "enabled": true },
   "packageRules": [
     {
