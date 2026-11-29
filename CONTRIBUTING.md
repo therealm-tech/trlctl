@@ -99,9 +99,8 @@ changes, copy it into `tests/fixtures/example/` again.
 ## The site `docs site` creates
 
 `trlctl docs site` writes the Starlight project committed under
-[`src/docs/site/`](src/docs/site/), embedded in the binary. Its
-`package.json` names the layout roots with `__CATALOG__` and
-`__PLATFORM__`, which `docs site` replaces; keep them there. Renovate bumps
+[`src/docs/site/`](src/docs/site/), embedded in the binary, next to the
+`trlctl-site.json` it generates. Renovate bumps
 its dependencies with the documentation site's. After changing it, or a
 dependency in it, refresh its lockfile and check that the project builds on
 the worked example:
@@ -112,10 +111,13 @@ task site:test
 ```
 
 `task site:test` runs the tests of the site's sidebar, in
-[`tests/site/`](tests/site/), then creates the site for a copy of
+[`tests/site/`](tests/site/), then, through
+[`scripts/site-test.sh`](scripts/site-test.sh), creates the site for a copy of
 [`tests/fixtures/example/`](tests/fixtures/example/), installs it with
-`npm ci` and builds it, link validation included; the `site-test` job of
-`quality.yaml` runs it.
+`npm ci` and builds it, link validation included. It then runs
+`trlctl docs serve`, edits the layout and waits for the edit to reach the
+site, and stops it with `SIGTERM`. The `site-test` job of `quality.yaml` runs
+it.
 
 ## Writing the documentation
 

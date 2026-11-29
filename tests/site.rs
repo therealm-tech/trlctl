@@ -17,13 +17,13 @@ fn creates_a_site_that_renders_the_layout_around_it() {
         .stderr(contains("npm ci && npm run dev"));
     let site = layout.join("docs/site");
     let package = fs::read_to_string(site.join("package.json")).unwrap();
-    assert!(package.contains("--catalog ../.. --platform ../.."));
+    assert!(package.contains("\"render\": \"trlctl docs render --site .\""));
     let _: serde_json::Value = serde_json::from_str(&package).unwrap();
     let settings: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(site.join("trlctl-site.json")).unwrap()).unwrap();
     assert_eq!(
         settings,
-        serde_json::json!({ "title": "Platform \"docs\"" })
+        serde_json::json!({ "title": "Platform \"docs\"", "catalog": "../..", "platform": "../.." })
     );
     for file in [
         "astro.config.mjs",
@@ -82,4 +82,70 @@ fn refuses_a_non_empty_directory_and_a_relative_base() {
         .assert()
         .code(2)
         .stderr(contains("does not start with `/`"));
+}
+
+#[test]
+fn renders_a_site_s_pages_from_its_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = dir.path().join("gitops");
+    copy_dir(std::path::Path::new("tests/fixtures/example"), &layout);
+    cargo_bin_cmd!("trlctl")
+        .current_dir(&layout)
+        .args(["docs", "site", "site"])
+        .assert()
+        .success();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(layout.join("site"))
+        .args(["docs", "render", "--site", "."])
+        .assert()
+        .success();
+    let index = fs::read_to_string(layout.join("site/src/content/docs/layout/index.md")).unwrap();
+    assert!(index.starts_with("---\ntitle: "));
+    assert!(index.contains("](/layout/catalog/apps/whoami/)"));
+}
+
+#[test]
+fn refuses_a_directory_that_is_no_site() {
+    let dir = tempfile::tempdir().unwrap();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "render", "--site", "."])
+        .assert()
+        .code(2)
+        .stderr(contains("trlctl-site.json"));
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "serve", "."])
+        .assert()
+        .code(2)
+        .stderr(contains("trlctl-site.json"));
+}
+
+#[test]
+fn serve_asks_for_the_dependencies_first() {
+    let dir = tempfile::tempdir().unwrap();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "site", "site"])
+        .assert()
+        .success();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path().join("site"))
+        .args(["docs", "serve"])
+        .assert()
+        .code(2)
+        .stderr(contains("run `npm ci` in it first"));
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }

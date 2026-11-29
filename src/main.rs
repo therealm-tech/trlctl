@@ -1,9 +1,9 @@
 use std::io::{self, BufRead, IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::LazyLock;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::builder::BoolishValueParser;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use tracing_subscriber::EnvFilter;
@@ -73,6 +73,23 @@ enum DocsCommand {
     Render(RenderArgs),
     /// Create a Starlight site that renders the layout's documentation
     Site(SiteArgs),
+    /// Serve a site `docs site` created, rendering its pages again on every change to the layout
+    Serve(ServeArgs),
+}
+
+#[derive(Args)]
+struct ServeArgs {
+    /// Site `trlctl docs site` created, with its dependencies installed (`npm ci`)
+    #[arg(env = "TRLCTL_DOCS_SERVE_DIR", default_value = ".")]
+    dir: PathBuf,
+
+    /// Arguments for `astro dev`, after `--`, e.g. `-- --port 4400`
+    #[arg(
+        last = true,
+        env = "TRLCTL_DOCS_SERVE_ASTRO_ARGS",
+        value_delimiter = ' '
+    )]
+    astro: Vec<String>,
 }
 
 #[derive(Args)]
@@ -103,8 +120,20 @@ struct RenderArgs {
     layout: LayoutArgs,
 
     /// Directory to render into; must be empty unless `--clean` is set
-    #[arg(long, env = "TRLCTL_DOCS_OUT")]
-    out: PathBuf,
+    #[arg(long, env = "TRLCTL_DOCS_OUT", required_unless_present = "site")]
+    out: Option<PathBuf>,
+
+    /// Site `trlctl docs site` created, to render its pages as its `trlctl-site.json` says
+    ///
+    /// Renders with the `starlight` preset into the site's
+    /// `src/content/docs/layout/`, at the route `/layout/`, emptying it first;
+    /// the layout roots come from the settings.
+    #[arg(
+        long,
+        env = "TRLCTL_DOCS_SITE",
+        conflicts_with_all = ["out", "preset", "templates", "link_style", "route_base", "catalog", "platform"]
+    )]
+    site: Option<PathBuf>,
 
     /// Builtin templates to render with
     #[arg(long, env = "TRLCTL_DOCS_PRESET", value_enum, default_value_t = Preset::Markdown, conflicts_with = "templates")]
@@ -212,6 +241,7 @@ fn main() -> ExitCode {
         Command::Docs(DocsCommand::Export(args)) => run_docs_export(&args),
         Command::Docs(DocsCommand::Render(args)) => run_docs_render(&args),
         Command::Docs(DocsCommand::Site(args)) => run_docs_site(&args),
+        Command::Docs(DocsCommand::Serve(args)) => run_docs_serve(&args),
     };
     result.unwrap_or_else(|error| {
         eprintln!("error: {error:#}");
@@ -265,7 +295,7 @@ fn run_validate(args: &ValidateArgs) -> Result<ExitCode> {
 }
 
 fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {
-    with_model(args, |model| {
+    with_model(&args.catalog, &args.platform, |model| {
         println!("{}", serde_json::to_string_pretty(&model)?);
         Ok(())
     })
@@ -290,16 +320,194 @@ fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// What a `docs render` run renders, once its options and a site's settings
+/// are resolved.
+struct Plan {
+    catalog: PathBuf,
+    platform: PathBuf,
+    out: PathBuf,
+    templates: Option<PathBuf>,
+    preset: Preset,
+    link_style: LinkStyle,
+    route_base: Option<RouteBase>,
+    clean: bool,
+    watch: bool,
+    /// What the watch leaves out: the output, or the whole site, where Astro
+    /// writes too.
+    ignored: PathBuf,
+}
+
+impl Plan {
+    fn from_args(args: &RenderArgs) -> Result<Self> {
+        if let Some(dir) = &args.site {
+            return Self::for_site(dir, args.watch);
+        }
+        let link_style = args.link_style.unwrap_or(match args.templates {
+            Some(_) => LinkStyle::Files,
+            None => args.preset.link_style(),
+        });
+        if args.route_base.is_some() && link_style == LinkStyle::Files {
+            bail!("--route-base needs the routes link style: links to files have no route");
+        }
+        Ok(Self {
+            catalog: args.layout.catalog.clone(),
+            platform: args.layout.platform.clone(),
+            out: args.out.clone().context("--out is required")?,
+            templates: args.templates.clone(),
+            preset: args.preset,
+            link_style,
+            route_base: args.route_base.clone(),
+            clean: args.clean,
+            watch: args.watch,
+            ignored: args.out.clone().context("--out is required")?,
+        })
+    }
+
+    /// The pages of the site in `dir`, as `npm run render` and `docs serve` render them.
+    fn for_site(dir: &Path, watch: bool) -> Result<Self> {
+        let site = site::load(dir)?;
+        Ok(Self {
+            catalog: site.catalog,
+            platform: site.platform,
+            out: site.out,
+            templates: None,
+            preset: Preset::Starlight,
+            link_style: LinkStyle::Routes,
+            route_base: Some(site::LAYOUT_ROUTE.parse().map_err(anyhow::Error::msg)?),
+            clean: true,
+            watch,
+            ignored: dir.to_owned(),
+        })
+    }
+
+    fn render(&self, model: &Export, clean: bool) -> Result<Vec<PathBuf>> {
+        let templates = match &self.templates {
+            Some(dir) => Templates::Dir(dir.clone()),
+            None => Templates::Preset(self.preset),
+        };
+        render::render(
+            model,
+            &render::Options {
+                catalog: &self.catalog,
+                platform: &self.platform,
+                templates,
+                link_style: self.link_style,
+                route_base: self.route_base.clone(),
+                out: &self.out,
+                clean,
+            },
+        )
+    }
+
+    /// Exports the layout and renders it, reporting the result on stderr; a
+    /// violation is reported and leaves `owned` as it was.
+    fn pass(&self, owned: &mut bool) -> Result<()> {
+        match export(&self.catalog, &self.platform).and_then(|model| self.render(&model, *owned)) {
+            Ok(files) => {
+                *owned = true;
+                eprintln!("rendered {} files into {}", files.len(), self.out.display());
+                Ok(())
+            }
+            Err(error) => match error.downcast::<InvalidLayout>() {
+                Ok(InvalidLayout(findings)) => {
+                    print_human(&findings, &mut io::stderr());
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            },
+        }
+    }
+
+    fn watched(&self) -> Vec<&Path> {
+        let mut paths = vec![self.catalog.as_path(), self.platform.as_path()];
+        if let Some(templates) = &self.templates {
+            paths.push(templates);
+        }
+        paths
+    }
+}
+
+/// Renders the site's pages, starts `astro dev` in it, and renders again on
+/// every change to the layout until Ctrl-C or until Astro exits.
+fn run_docs_serve(args: &ServeArgs) -> Result<ExitCode> {
+    let plan = Plan::for_site(&args.dir, true)?;
+    let astro = args.dir.join("node_modules/.bin/astro");
+    if !astro.exists() {
+        bail!(
+            "{} has no dependencies installed: run `npm ci` in it first",
+            args.dir.display()
+        );
+    }
+    let mut owned = true;
+    plan.pass(&mut owned)?;
+    let mut child = std::process::Command::new(&astro)
+        .arg("dev")
+        .args(&args.astro)
+        .current_dir(&args.dir)
+        // Astro 7 detaches `astro dev` and returns at once when it detects an
+        // AI agent, which would end the watch with it. Any value of this
+        // variable turns that detection off; only `1` marks the process as
+        // the detached server itself (astro/dist/cli/dev/index.js, server.js).
+        .env("ASTRO_DEV_BACKGROUND", "0")
+        .spawn()
+        .with_context(|| format!("cannot start {}", astro.display()))?;
+    eprintln!("serving {}; Ctrl-C to stop", args.dir.display());
+    let mut exited = None;
+    let watched = watch(
+        &plan.watched(),
+        &[plan.ignored.as_path()],
+        || {
+            if let Err(error) = plan.pass(&mut owned) {
+                eprintln!("error: {error:#}");
+            }
+            Ok(())
+        },
+        || match child.try_wait() {
+            Ok(None) => true,
+            Ok(Some(status)) => {
+                exited = Some(status);
+                false
+            }
+            Err(_) => false,
+        },
+    );
+    let status = match exited {
+        Some(status) => status,
+        None => stop(&mut child)?,
+    };
+    watched?;
+    if exited.is_some() && !status.success() {
+        bail!("astro dev exited with {status}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Asks `child` to stop with `SIGTERM`, and kills it if it has not within
+/// five seconds.
+fn stop(child: &mut std::process::Child) -> Result<std::process::ExitStatus> {
+    // std only sends SIGKILL, and this crate forbids the unsafe a direct
+    // kill(2) needs: `kill` gives Astro the chance to close its server.
+    let _ = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
+    for _ in 0..50 {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    child.kill()?;
+    Ok(child.wait()?)
+}
+
 fn run_docs_render(args: &RenderArgs) -> Result<ExitCode> {
-    if args.route_base.is_some() && link_style(args) == LinkStyle::Files {
-        bail!("--route-base needs the routes link style: links to files have no route");
+    let plan = Plan::from_args(args)?;
+    if plan.watch {
+        return run_docs_watch(&plan);
     }
-    if args.watch {
-        return run_docs_watch(args);
-    }
-    with_model(&args.layout, |model| {
-        for file in render_pass(args, &model, args.clean)? {
-            println!("{}", args.out.join(file).display());
+    with_model(&plan.catalog, &plan.platform, |model| {
+        for file in plan.render(&model, plan.clean)? {
+            println!("{}", plan.out.join(file).display());
         }
         Ok(())
     })
@@ -307,77 +515,35 @@ fn run_docs_render(args: &RenderArgs) -> Result<ExitCode> {
 
 /// Renders once, then again on every change, reporting each render on
 /// stderr. A violation or a failed render is reported and waited out.
-fn run_docs_watch(args: &RenderArgs) -> Result<ExitCode> {
+fn run_docs_watch(plan: &Plan) -> Result<ExitCode> {
     // Only a directory this command rendered into, or was told to clean, is
     // emptied again: a layout broken on the first pass must not cost the
     // files of a directory that was not empty.
-    let mut owned = args.clean;
-    let pass = |owned: &mut bool| match export(&args.layout.catalog, &args.layout.platform)
-        .and_then(|model| render_pass(args, &model, *owned))
-    {
-        Ok(files) => {
-            *owned = true;
-            eprintln!("rendered {} files into {}", files.len(), args.out.display());
-            Ok(())
-        }
-        Err(error) => match error.downcast::<InvalidLayout>() {
-            Ok(InvalidLayout(findings)) => {
-                print_human(&findings, &mut io::stderr());
-                Ok(())
-            }
-            Err(error) => Err(error),
-        },
-    };
-    pass(&mut owned)?;
-    let mut paths = vec![
-        args.layout.catalog.as_path(),
-        args.layout.platform.as_path(),
-    ];
-    if let Some(templates) = &args.templates {
-        paths.push(templates);
-    }
+    let mut owned = plan.clean;
+    plan.pass(&mut owned)?;
     eprintln!("watching for changes; Ctrl-C to stop");
-    watch(&paths, &args.out, || {
-        if let Err(error) = pass(&mut owned) {
-            eprintln!("error: {error:#}");
-        }
-        Ok(())
-    })?;
-    Ok(ExitCode::SUCCESS)
-}
-
-/// The link style asked for, else that of the templates: the preset's, or
-/// `files` for a template directory.
-fn link_style(args: &RenderArgs) -> LinkStyle {
-    args.link_style.unwrap_or(match args.templates {
-        Some(_) => LinkStyle::Files,
-        None => args.preset.link_style(),
-    })
-}
-
-fn render_pass(args: &RenderArgs, model: &Export, clean: bool) -> Result<Vec<PathBuf>> {
-    let templates = match &args.templates {
-        Some(dir) => Templates::Dir(dir.clone()),
-        None => Templates::Preset(args.preset),
-    };
-    render::render(
-        model,
-        &render::Options {
-            catalog: &args.layout.catalog,
-            platform: &args.layout.platform,
-            templates,
-            link_style: link_style(args),
-            route_base: args.route_base.clone(),
-            out: &args.out,
-            clean,
+    watch(
+        &plan.watched(),
+        &[plan.ignored.as_path()],
+        || {
+            if let Err(error) = plan.pass(&mut owned) {
+                eprintln!("error: {error:#}");
+            }
+            Ok(())
         },
-    )
+        || true,
+    )?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Runs `f` on the layout's model, or prints its violations on stderr and
 /// exits with `EXIT_VIOLATIONS` when it has none.
-fn with_model(args: &LayoutArgs, f: impl FnOnce(Export) -> Result<()>) -> Result<ExitCode> {
-    match export(&args.catalog, &args.platform) {
+fn with_model(
+    catalog: &Path,
+    platform: &Path,
+    f: impl FnOnce(Export) -> Result<()>,
+) -> Result<ExitCode> {
+    match export(catalog, platform) {
         Ok(model) => f(model).map(|()| ExitCode::SUCCESS),
         Err(error) => match error.downcast::<InvalidLayout>() {
             Ok(InvalidLayout(findings)) => {

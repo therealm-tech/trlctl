@@ -25,7 +25,8 @@ records them relative to itself, so it works from any clone.
 `--title` sets the site's title. Once the site is served somewhere, `--site`
 records its public URL and `--base` the path it is served under, such as
 `/gitops/` for a repository's GitHub Pages without a custom domain. They land
-in `trlctl-site.json`, which can be edited later.
+in `trlctl-site.json` with the layout roots, relative to the site, and can be
+edited later.
 
 ## Run it
 
@@ -35,15 +36,22 @@ the `PATH`:
 ```sh
 cd site
 npm ci
-npm run dev
+trlctl docs serve
 ```
 
-`npm run dev` renders the layout into `src/content/docs/layout/`, then
-serves the site with live reload. Run
-[`trlctl docs render --watch`](/guides/docs-render/#watch) with the arguments
-of the `render` script in `package.json` in another terminal to keep the pages
-current while editing the layout. `npm run build` renders the layout and
-builds the static site into `dist/`, and fails on a broken internal link.
+`trlctl docs serve` renders the layout into `src/content/docs/layout/`,
+starts `astro dev`, and renders the layout again on every change to it, so
+an edit to a `README.md` or an `app.yaml` shows in the browser within a
+second; Astro reloads the site's own pages itself. Arguments after `--` go to
+`astro dev`, such as `trlctl docs serve -- --port 4400`. It stops on Ctrl-C
+or `SIGTERM`, stopping Astro with it, and exits when Astro does. `npm run
+serve` runs it too.
+
+`npm run build` renders the layout and builds the static site into `dist/`,
+and fails on a broken internal link. Both run `npm run render`, that is
+`trlctl docs render --site .`: it renders with the `starlight` preset into
+`src/content/docs/layout/`, at the route `/layout/`, with the layout roots
+`trlctl-site.json` names.
 
 ## What it holds
 
