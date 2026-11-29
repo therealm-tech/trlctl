@@ -23,6 +23,9 @@ It implements the specification's core and its Argo CD binding.
   site: Markdown to browse on GitHub, pages for Starlight, or your own
   [templates](/reference/templates/).
 
+The [example layout](/example/) is the specification's worked example,
+rendered by `trlctl docs render`.
+
 ## What it does not do
 
 It works offline, on local checkouts: it does not render Argo CD objects, talk

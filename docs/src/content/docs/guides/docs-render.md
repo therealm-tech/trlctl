@@ -18,7 +18,8 @@ their relative links rewritten.
 
 It takes the same `--catalog` and `--platform` as
 [`validate`](/guides/validate/), and refuses a layout with a violation like
-[`docs export`](/guides/docs-export/).
+[`docs export`](/guides/docs-export/). The [example layout](/example/) is
+the specification's worked example, rendered with the `starlight` preset.
 
 ## Presets
 
@@ -34,7 +35,9 @@ their frontmatter and links to its routes. The frontmatter holds each page's
 title and, but for the `docs/` documents, a short `sidebar.label`: the name of
 the app, env or cluster, the app of an instance, followed by `/<instance>` when
 it is not named `default`, and *Overview* for the layout's page. The Mermaid
-diagram needs a Mermaid plugin in the site. `--route-base` names the route the output directory is
+diagram needs a Mermaid integration in the site, such as
+[astro-mermaid](https://github.com/joesaby/astro-mermaid), which
+[`docs site`](/guides/docs-site/) sets up. `--route-base` names the route the output directory is
 served at, so that links between pages are root-absolute, `/layout/envs/dev/`,
 as Starlight's link validator requires, and the site adds its own `base`:
 

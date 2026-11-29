@@ -129,7 +129,13 @@ relative link or a broken anchor fails the build. Link a repository file by
 its `https://github.com/therealm-tech/trlctl/blob/main/…` URL, since the site
 is served elsewhere.
 
-The [templates reference](docs/src/content/docs/reference/templates.mdx)
+The *Example layout* section is not committed: every build renders
+[`tests/fixtures/example/`](tests/fixtures/example/) with
+`trlctl docs render --preset starlight --route-base /example/`, built with
+`cargo run`, into `docs/src/content/docs/example/`. The link validator then
+checks every link the preset writes, so a preset change that breaks one fails
+the site's build, and `astro-mermaid` draws its dependency graph. The
+[templates reference](docs/src/content/docs/reference/templates.mdx)
 imports the files of [`examples/templates/inventory/`](examples/templates/inventory/)
 rather than copying them.
 
@@ -139,7 +145,10 @@ before the first release that holds the site, `main` takes the root. Every
 version is built from the current site (configuration, theme, components)
 around the pages of its tag, so a fix to the site
 reaches every version while the pages of a release stay as they were released.
-A change to the pages therefore shows under `/next/` until the next release.
+A release's example layout is rendered by the trlctl of its tag, built from
+the tag's sources, from the tag's fixture; `/next/` renders the working tree's.
+A change to the pages, the presets or the fixture therefore shows under
+`/next/` until the next release.
 
 Preview it with live reload on <http://localhost:4321/>:
 
@@ -164,7 +173,8 @@ git fetch --tags
 task docs
 ```
 
-Run the site's own tests, for the version planning and the link rewriting:
+Run the site's own tests, for the version planning, the link rewriting and
+the rendering of the example:
 
 ```sh
 task docs:test
@@ -215,7 +225,8 @@ The jobs of `quality` and `security` are required to merge into `main`.
 `security` also runs daily, so it can go red on `main` when a new CVE lands
 with no change of yours. `build` only runs when the code, the toolchain, the
 packaging or the workflow changes, and `docs` when the site, the template
-examples it shows or the workflow changes, which is why neither is required. None of
+examples it shows, the code and fixture it renders the example with or the
+workflow changes, which is why neither is required. None of
 these needs a secret; the code-scanning upload uses the workflow's own token
 and is skipped on pull requests from forks.
 
