@@ -12,6 +12,7 @@ use trlctl::SPEC_VERSION;
 use trlctl::docs::export::{InvalidLayout, export};
 use trlctl::docs::model::Export;
 use trlctl::docs::render::{self, LinkStyle, Preset, Templates};
+use trlctl::docs::watch::watch;
 use trlctl::init::{self, Prompt, Scope};
 use trlctl::validate::{Finding, Severity, validate};
 
@@ -95,6 +96,10 @@ struct RenderArgs {
     /// Empty the output directory before rendering into it
     #[arg(long, env = "TRLCTL_DOCS_CLEAN", value_parser = BoolishValueParser::new())]
     clean: bool,
+
+    /// Render again on every change to the layout or the templates, until Ctrl-C
+    #[arg(long, env = "TRLCTL_DOCS_WATCH", value_parser = BoolishValueParser::new())]
+    watch: bool,
 }
 
 #[derive(Args)]
@@ -171,7 +176,7 @@ fn main() -> ExitCode {
         Command::Init(args) => run_init(args),
         Command::Validate(args) => run_validate(&args),
         Command::Docs(DocsCommand::Export(args)) => run_docs_export(&args),
-        Command::Docs(DocsCommand::Render(args)) => run_docs_render(args),
+        Command::Docs(DocsCommand::Render(args)) => run_docs_render(&args),
     };
     result.unwrap_or_else(|error| {
         eprintln!("error: {error:#}");
@@ -231,27 +236,75 @@ fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {
     })
 }
 
-fn run_docs_render(args: RenderArgs) -> Result<ExitCode> {
-    let (templates, default_style) = match args.templates {
-        Some(dir) => (Templates::Dir(dir), LinkStyle::Files),
-        None => (Templates::Preset(args.preset), args.preset.link_style()),
-    };
-    let layout = &args.layout;
-    let out = args.out;
-    with_model(layout, |model| {
-        let options = render::Options {
-            catalog: &layout.catalog,
-            platform: &layout.platform,
-            templates,
-            link_style: args.link_style.unwrap_or(default_style),
-            out: &out,
-            clean: args.clean,
-        };
-        for file in render::render(&model, &options)? {
-            println!("{}", out.join(file).display());
+fn run_docs_render(args: &RenderArgs) -> Result<ExitCode> {
+    if args.watch {
+        return run_docs_watch(args);
+    }
+    with_model(&args.layout, |model| {
+        for file in render_pass(args, &model, args.clean)? {
+            println!("{}", args.out.join(file).display());
         }
         Ok(())
     })
+}
+
+/// Renders once, then again on every change, reporting each render on
+/// stderr. A violation or a failed render is reported and waited out.
+fn run_docs_watch(args: &RenderArgs) -> Result<ExitCode> {
+    // Only a directory this command rendered into, or was told to clean, is
+    // emptied again: a layout broken on the first pass must not cost the
+    // files of a directory that was not empty.
+    let mut owned = args.clean;
+    let pass = |owned: &mut bool| match export(&args.layout.catalog, &args.layout.platform)
+        .and_then(|model| render_pass(args, &model, *owned))
+    {
+        Ok(files) => {
+            *owned = true;
+            eprintln!("rendered {} files into {}", files.len(), args.out.display());
+            Ok(())
+        }
+        Err(error) => match error.downcast::<InvalidLayout>() {
+            Ok(InvalidLayout(findings)) => {
+                print_human(&findings, &mut io::stderr());
+                Ok(())
+            }
+            Err(error) => Err(error),
+        },
+    };
+    pass(&mut owned)?;
+    let mut paths = vec![
+        args.layout.catalog.as_path(),
+        args.layout.platform.as_path(),
+    ];
+    if let Some(templates) = &args.templates {
+        paths.push(templates);
+    }
+    eprintln!("watching for changes; Ctrl-C to stop");
+    watch(&paths, &args.out, || {
+        if let Err(error) = pass(&mut owned) {
+            eprintln!("error: {error:#}");
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn render_pass(args: &RenderArgs, model: &Export, clean: bool) -> Result<Vec<PathBuf>> {
+    let (templates, default_style) = match &args.templates {
+        Some(dir) => (Templates::Dir(dir.clone()), LinkStyle::Files),
+        None => (Templates::Preset(args.preset), args.preset.link_style()),
+    };
+    render::render(
+        model,
+        &render::Options {
+            catalog: &args.layout.catalog,
+            platform: &args.layout.platform,
+            templates,
+            link_style: args.link_style.unwrap_or(default_style),
+            out: &args.out,
+            clean,
+        },
+    )
 }
 
 /// Runs `f` on the layout's model, or prints its violations on stderr and
