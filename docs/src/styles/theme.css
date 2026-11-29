@@ -1,0 +1,31 @@
+/* The logo's one colour, #1aa5d8, and darker and lighter shades of its hue. It is
+   the accent in dark mode; light mode takes a darker shade that reads on white.
+   The grays carry the same hue. */
+:root {
+	--sl-color-accent-low: #113745;
+	--sl-color-accent: #1aa5d8;
+	--sl-color-accent-high: #82d0ed;
+	--sl-color-white: #ffffff;
+	--sl-color-gray-1: #eaf2f5;
+	--sl-color-gray-2: #c6d6dd;
+	--sl-color-gray-3: #8aa0a8;
+	--sl-color-gray-4: #546f78;
+	--sl-color-gray-5: #2b4650;
+	--sl-color-gray-6: #14272e;
+	--sl-color-black: #0a161a;
+}
+
+:root[data-theme="light"] {
+	--sl-color-accent-low: #cbeaf6;
+	--sl-color-accent: #117397;
+	--sl-color-accent-high: #0a465c;
+	--sl-color-white: #0a161a;
+	--sl-color-gray-1: #14272e;
+	--sl-color-gray-2: #2b4650;
+	--sl-color-gray-3: #546f78;
+	--sl-color-gray-4: #8aa0a8;
+	--sl-color-gray-5: #c6d6dd;
+	--sl-color-gray-6: #eaf2f5;
+	--sl-color-gray-7: #f6fafb;
+	--sl-color-black: #ffffff;
+}
