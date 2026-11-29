@@ -188,7 +188,7 @@ request and say why. CI runs the same hooks.
 
 | Workflow | Purpose | Reproduce locally |
 | --- | --- | --- |
-| [`quality`](.github/workflows/quality.yaml) | Quality gate: the pre-commit hooks and the tests | `task lint`, `task test` |
+| [`quality`](.github/workflows/quality.yaml) | Quality gate: the pre-commit hooks, the tests, and the documentation site's tests | `task lint`, `task test`, `task docs:test` |
 | [`coverage`](.github/workflows/coverage.yaml) | Test coverage report: the summary on the run's page, the HTML report as its `coverage-html` artifact | `task coverage` |
 | [`security`](.github/workflows/security.yaml) | `trivy fs` on the lockfiles: fails on fixable `HIGH`/`CRITICAL` vulnerabilities, reports every finding to code scanning | `trivy fs --severity HIGH,CRITICAL --ignore-unfixed .` |
 | [`build`](.github/workflows/build.yaml) | The four release archives on native runners, and the Homebrew formula checked with `brew style` | `task build` builds the host's target only; the other targets and `brew style` run in CI |
