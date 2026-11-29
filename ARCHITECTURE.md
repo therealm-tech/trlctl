@@ -4,7 +4,7 @@
 
 `trlctl` is a one-shot command-line tool with two commands, both run on local
 checkouts of a layout that follows the
-[therealm Argo CD layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md):
+[THEREALM GitOps layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md):
 `init` writes a layout's skeleton, `validate` reads a layout and reports what
 breaks the specification. It works offline and holds no state between runs. It
 does not render the layout into Argo CD objects, talk to Argo CD or a cluster,

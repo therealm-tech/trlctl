@@ -7,16 +7,16 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/therealm-tech/trlctl/badge)](https://scorecard.dev/viewer/?uri=github.com/therealm-tech/trlctl)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17223/badge)](https://www.bestpractices.dev/projects/17223)
 
-`trlctl` scaffolds and validates Git repositories that follow the therealm
-Argo CD layout.
+`trlctl`, the THEREALM Layout Controller, scaffolds and validates Git
+repositories that follow the THEREALM GitOps layout.
 
 Built and maintained by [THEREALM](https://therealm.tech).
 
 ## Description
 
 `trlctl` implements the
-[therealm Argo CD layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md),
-which says where the files describing Argo CD deployments live.
+[THEREALM GitOps layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md),
+which says where the files describing deployments to Kubernetes clusters live.
 
 - `trlctl init` creates a layout's skeleton, with a cluster's `cluster.yaml`;
 - `trlctl validate` checks a layout against every rule of the specification
