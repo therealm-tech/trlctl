@@ -38,24 +38,36 @@ holds:
   `specVersion`, the version of the specification it follows.
 
 The effective configuration of an instance comes with its provenance, the file
-of the level that sets each value:
+of the level that sets each value, and its history, every level file that sets
+it, least specific first:
 
 ```json
 {
   "effective": {
-    "chart": "argo-cd",
-    "namespace": "argocd",
-    "revision": "10.11.6",
-    "url": "ghcr.io/argoproj/argo-helm"
+    "namespace": "whoami-dev",
+    "path": "apps/whoami/charts/whoami"
   },
   "provenance": {
-    "/chart": "clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml",
-    "/namespace": "clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml",
-    "/revision": "clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml",
-    "/url": "clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml"
+    "/namespace": "envs/dev/apps/whoami/app.yaml",
+    "/path": "apps/whoami/app.yaml"
+  },
+  "history": {
+    "/namespace": [
+      { "file": "apps/whoami/app.yaml", "level": "catalogue", "value": "whoami" },
+      { "file": "envs/dev/apps/whoami/app.yaml", "level": "env", "value": "whoami-dev" }
+    ],
+    "/path": [
+      { "file": "apps/whoami/app.yaml", "level": "catalogue", "value": "apps/whoami/charts/whoami" }
+    ]
   }
 }
 ```
+
+Both are keyed by the JSON Pointer of each leaf: a scalar, a sequence, which
+a level replaces whole, or an empty mapping. The last step of a history holds
+the effective value, set by the file `provenance` names. A `null` that removes
+a value, or a level that discards the less specific ones, starts its history
+over: the history only holds the steps since then.
 
 Repository URLs come without their credentials.
 

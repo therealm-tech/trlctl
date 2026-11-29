@@ -221,6 +221,26 @@
         "instances"
       ]
     },
+    "HistoryStep": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The level file, relative to its layout root.",
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/Level"
+        },
+        "value": {
+          "description": "The value this file sets."
+        }
+      },
+      "required": [
+        "file",
+        "level",
+        "value"
+      ]
+    },
     "Instance": {
       "type": "object",
       "properties": {
@@ -404,6 +424,16 @@
       "type": "object",
       "properties": {
         "effective": true,
+        "history": {
+          "description": "The level files that set each leaf, least specific first, keyed like\n`provenance`. A `null` removing the leaf, or a level discarding the\nless specific ones, starts its list over: the last step sets the\neffective value.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/HistoryStep"
+            }
+          }
+        },
         "provenance": {
           "description": "The level file each leaf comes from, keyed by its JSON Pointer.",
           "type": "object",
@@ -414,7 +444,8 @@
       },
       "required": [
         "effective",
-        "provenance"
+        "provenance",
+        "history"
       ]
     },
     "Source": {

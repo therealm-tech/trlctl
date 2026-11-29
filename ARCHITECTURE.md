@@ -215,9 +215,9 @@ status.
 there are any. On a valid layout, it reads the catalogue's apps and each env's
 levels once, then walks each cluster: for every instance it collects the level
 directories that exist, resolves the effective `app.yaml` and `argocd.yaml`
-configurations with their provenance, derives the source from the effective
-configuration and the cluster's `cluster.yaml`, and gathers the documentation
-of its four levels. Once an env's instances on a cluster are known, their
+configurations with the history of each value, whose last step is its
+provenance, derives the source from the effective configuration and the
+cluster's `cluster.yaml`, and gathers the documentation of its four levels. Once an env's instances on a cluster are known, their
 `dependencies` resolve to instance ids; the dependents and the graph follow
 from those. The catalogue, env and cluster indexes only list instance ids.
 

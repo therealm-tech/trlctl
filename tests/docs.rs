@@ -59,6 +59,36 @@ fn resolves_every_instance_of_the_worked_example() {
 }
 
 #[test]
+fn chains_the_level_files_that_set_each_value() {
+    let (_dir, root) = example();
+    let model = export(&root, &root).unwrap();
+    let argocd = &model.instances[WHOAMI_PROD].bindings["argocd"];
+    let chain: Vec<(Level, &str, &serde_json::Value)> = argocd.history["/syncOptions"]
+        .iter()
+        .map(|step| (step.level, step.file.as_str(), &step.value))
+        .collect();
+    assert_eq!(
+        chain,
+        [
+            (
+                Level::Catalogue,
+                "apps/whoami/argocd.yaml",
+                &serde_json::json!(["CreateNamespace=true"])
+            ),
+            (
+                Level::Instance,
+                "clusters/prod-eu-1/envs/prod/apps/whoami/default/argocd.yaml",
+                &argocd.effective["syncOptions"]
+            ),
+        ]
+    );
+    assert_eq!(
+        argocd.history.keys().collect::<Vec<_>>(),
+        argocd.provenance.keys().collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn stacks_the_readme_of_each_level() {
     let (_dir, root) = example();
     let model = export(&root, &root).unwrap();
