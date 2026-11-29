@@ -1,7 +1,7 @@
-mod argocd;
-mod config;
-mod dependencies;
-mod source;
+pub(crate) mod argocd;
+pub(crate) mod config;
+pub(crate) mod dependencies;
+pub(crate) mod source;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -98,12 +98,12 @@ pub fn validate(catalog: &Path, platform: &Path) -> Result<Vec<Finding>> {
 
 /// What the directory of one level holds. The two combine across levels
 /// independently of each other (layout specification §10.5).
-struct LevelFiles {
-    app: ConfigLevel,
-    argocd: ConfigLevel,
+pub(crate) struct LevelFiles {
+    pub app: ConfigLevel,
+    pub argocd: ConfigLevel,
 }
 
-fn level_files(root: &Path, dir: &Path, out: &mut Findings) -> Result<LevelFiles> {
+pub(crate) fn level_files(root: &Path, dir: &Path, out: &mut Findings) -> Result<LevelFiles> {
     Ok(LevelFiles {
         app: config_file(root, dir, &APP, out)?,
         argocd: config_file(root, dir, &ARGOCD, out)?,
@@ -634,7 +634,7 @@ fn holds_instances(app_dir: &Path) -> Result<bool> {
     Ok(false)
 }
 
-fn subdirectories(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
+pub(crate) fn subdirectories(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
     if !is_dir(dir)? {
         return Ok(Vec::new());
     }

@@ -27,6 +27,11 @@ tasks:
     cmds:
       - cargo test --locked {{.CLI_ARGS}}
 
+  schema:
+    desc: Regenerate the JSON Schema of `trlctl docs export`
+    cmds:
+      - TRLCTL_UPDATE_SCHEMA=1 cargo test --lib docs::model
+
   coverage:
     desc: Run the tests and measure their line and region coverage
     cmds:

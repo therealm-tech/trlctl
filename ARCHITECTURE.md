@@ -91,6 +91,16 @@ they test.
   `jsonnet/` source may read its app directory and `lib/`, a Jsonnet
   `manifests/` its app directory alone. A Jsonnet file that is neither one of
   those entry points nor imported is not read.
+- **[`src/docs/export.rs`](src/docs/export.rs)** — `docs export`: it runs
+  `validate`, refuses a layout with a violation, then walks both layout roots
+  again to resolve every instance into the model of
+  [`src/docs/model.rs`](src/docs/model.rs). It reuses the level loading, the
+  override of `config.rs`, which also records the file each value comes from,
+  and the resolution of `dependencies.rs`.
+- **[`src/docs/documentation.rs`](src/docs/documentation.rs)** — the
+  documentation of one place (§11.1): its `README.md`, the Markdown documents
+  under `docs/` with their content, and the other files of `docs/` a document
+  references through a relative Markdown link, image or HTML `src`.
 - **[`src/urls.rs`](src/urls.rs)** — URL forms: a Git repository URL, a Helm
   chart repository or OCI registry, the `https://` form of a remote, and the
   normalised form two URLs of one repository share.
@@ -179,6 +189,18 @@ compared only when the checkout has an `origin` remote.
 The sorted findings go back to `main`, which prints them and sets the exit
 status.
 
+### `docs export`
+
+`export` first runs `validate` and returns its errors, as `InvalidLayout`, when
+there are any. On a valid layout, it reads the catalogue's apps and each env's
+levels once, then walks each cluster: for every instance it collects the level
+directories that exist, resolves the effective `app.yaml` and `argocd.yaml`
+configurations with their provenance, derives the source from the effective
+configuration and the cluster's `cluster.yaml`, and gathers the documentation
+of its four levels. Once an env's instances on a cluster are known, their
+`dependencies` resolve to instance ids; the dependents and the graph follow
+from those. The catalogue, env and cluster indexes only list instance ids.
+
 ## Design decisions
 
 **Errors and warnings.** An error is a rule of the specification broken, and
@@ -219,6 +241,20 @@ the path inside the repository is the same in every clone.
 **Offline only.** `validate` reads nothing but the two checkouts, so it is
 deterministic, needs no credentials and runs anywhere a pull request runs. The
 price is in [Limitations](#limitations).
+
+**`docs export` refuses a layout with a violation.** The model of a broken
+layout has no defined meaning: an instance of an app missing from the
+catalogue has no effective configuration, an entry of `dependencies`
+designating no instance has no edge. Warnings do not stop it.
+
+**Documentation content in the model.** Templates rendered from the model
+cannot read files, and a documentation site can load the whole layout from
+one JSON document. Only Markdown is embedded; the other files of `docs/` are
+listed by path, for a renderer to copy.
+
+**Provenance as JSON Pointers.** Label keys such as
+`pod-security.kubernetes.io/enforce` hold dots and slashes, which a dotted
+path cannot tell apart from nesting; RFC 6901 escapes them.
 
 ## Invariants
 

@@ -6,10 +6,10 @@ use super::Findings;
 use super::config::{ConfigLevel, effective};
 
 /// An instance of an env on a cluster, by its app and instance names.
-pub(super) type Instance = (String, String);
+pub(crate) type Instance = (String, String);
 
 /// An entry of the effective `dependencies` (layout specification §8.5).
-pub(super) struct Entry {
+pub(crate) struct Entry {
     app: String,
     instance: Option<String>,
 }
@@ -23,7 +23,7 @@ pub(super) struct Declared {
 
 /// The entries set in an effective configuration. Entries of the wrong type
 /// are left out: their level already reported them.
-pub(super) fn entries(effective: &Mapping) -> Vec<Entry> {
+pub(crate) fn entries(effective: &Mapping) -> Vec<Entry> {
     let Some(Value::Mapping(dependencies)) = effective.get("dependencies") else {
         return Vec::new();
     };
@@ -92,12 +92,7 @@ pub(super) fn check(
         files.insert(&item.instance, item.file.as_str());
         let targets = graph.entry(&item.instance).or_default();
         for entry in &item.entries {
-            let designated: Vec<&Instance> = existing
-                .iter()
-                .filter(|(app, instance)| {
-                    *app == entry.app && entry.instance.as_ref().is_none_or(|i| i == instance)
-                })
-                .collect();
+            let designated = designated(existing, entry);
             if designated.is_empty() {
                 let what = entry.instance.as_ref().map_or_else(
                     || format!("no instance of `{}`", entry.app),
@@ -136,6 +131,16 @@ pub(super) fn check(
             }
         }
     }
+}
+
+/// The instances of `existing` that `entry` designates.
+pub(crate) fn designated<'a>(existing: &'a BTreeSet<Instance>, entry: &Entry) -> Vec<&'a Instance> {
+    existing
+        .iter()
+        .filter(|(app, instance)| {
+            *app == entry.app && entry.instance.as_ref().is_none_or(|i| i == instance)
+        })
+        .collect()
 }
 
 /// The groups of instances that reach themselves, each group holding the

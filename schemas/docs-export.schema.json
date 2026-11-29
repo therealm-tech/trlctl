@@ -1,0 +1,459 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Export",
+  "description": "A layout, resolved: every instance with its effective configuration, and\nthe documentation of every place the specification lets one document.",
+  "type": "object",
+  "properties": {
+    "catalog": {
+      "$ref": "#/$defs/Catalog"
+    },
+    "dependencyGraph": {
+      "$ref": "#/$defs/DependencyGraph"
+    },
+    "instances": {
+      "description": "Every instance, keyed by its id `<cluster>/<env>/<app>/<instance>`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Instance"
+      }
+    },
+    "platform": {
+      "$ref": "#/$defs/Platform"
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "sharedLayoutRoot": {
+      "description": "Whether both roles share one layout root, whose documentation is then\nthe platform's (layout specification §4).",
+      "type": "boolean"
+    },
+    "specVersion": {
+      "description": "The version of the layout specification the model follows.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "specVersion",
+    "sharedLayoutRoot",
+    "catalog",
+    "platform",
+    "instances",
+    "dependencyGraph"
+  ],
+  "$defs": {
+    "Catalog": {
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CatalogApp"
+          }
+        },
+        "documentation": {
+          "description": "The documentation at the layout root; `null` when the root is shared.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Documentation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "apps"
+      ]
+    },
+    "CatalogApp": {
+      "type": "object",
+      "properties": {
+        "documentation": {
+          "$ref": "#/$defs/Documentation"
+        },
+        "instances": {
+          "description": "The ids of the app's instances.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "documentation",
+        "instances"
+      ]
+    },
+    "Cluster": {
+      "type": "object",
+      "properties": {
+        "bootstrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Document"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "documentation": {
+          "$ref": "#/$defs/Documentation"
+        },
+        "envs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Env"
+          }
+        },
+        "repo": {
+          "$ref": "#/$defs/Repos"
+        }
+      },
+      "required": [
+        "documentation",
+        "repo",
+        "envs"
+      ]
+    },
+    "DependencyGraph": {
+      "type": "object",
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Edge"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "nodes",
+        "edges"
+      ]
+    },
+    "Document": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ]
+    },
+    "Documentation": {
+      "description": "The documentation of one place: its `README.md`, the Markdown documents\nof its `docs/`, and the other files of `docs/` those reference.",
+      "type": "object",
+      "properties": {
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "docs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Document"
+          }
+        },
+        "readme": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Document"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "docs",
+        "assets"
+      ]
+    },
+    "Edge": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "Env": {
+      "type": "object",
+      "properties": {
+        "documentation": {
+          "$ref": "#/$defs/Documentation"
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "documentation",
+        "instances"
+      ]
+    },
+    "Instance": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "bindings": {
+          "description": "The effective configuration of each binding file, keyed by binding.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Resolved"
+          }
+        },
+        "cluster": {
+          "type": "string"
+        },
+        "config": {
+          "description": "The effective `app.yaml` configuration.",
+          "$ref": "#/$defs/Resolved"
+        },
+        "dependencies": {
+          "description": "The ids of the instances this one depends on.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dependents": {
+          "description": "The ids of the instances that depend on this one.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "documentation": {
+          "description": "The documentation of the four levels, least specific first: the\n`README.md` of each stacks on the instance's documentation.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LevelDocumentation"
+          }
+        },
+        "env": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "manifests": {
+          "description": "The plain manifests of the instance's `manifests/`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "valuesFiles": {
+          "description": "The Helm values files of the levels that exist, least specific first;\nempty for a source that is not a Helm chart.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LevelFile"
+          }
+        }
+      },
+      "required": [
+        "cluster",
+        "env",
+        "app",
+        "instance",
+        "source",
+        "config",
+        "bindings",
+        "valuesFiles",
+        "manifests",
+        "documentation",
+        "dependencies",
+        "dependents"
+      ]
+    },
+    "Level": {
+      "type": "string",
+      "enum": [
+        "catalogue",
+        "env",
+        "clusterApp",
+        "instance"
+      ]
+    },
+    "LevelDocumentation": {
+      "type": "object",
+      "properties": {
+        "documentation": {
+          "$ref": "#/$defs/Documentation"
+        },
+        "level": {
+          "$ref": "#/$defs/Level"
+        }
+      },
+      "required": [
+        "level",
+        "documentation"
+      ]
+    },
+    "LevelFile": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/Level"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "path"
+      ]
+    },
+    "Platform": {
+      "type": "object",
+      "properties": {
+        "clusters": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Cluster"
+          }
+        },
+        "documentation": {
+          "$ref": "#/$defs/Documentation"
+        },
+        "envs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Env"
+          }
+        }
+      },
+      "required": [
+        "documentation",
+        "envs",
+        "clusters"
+      ]
+    },
+    "Repo": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "revision",
+        "path"
+      ]
+    },
+    "Repos": {
+      "description": "The repositories a `cluster.yaml` names, without credentials.",
+      "type": "object",
+      "properties": {
+        "catalog": {
+          "$ref": "#/$defs/Repo"
+        },
+        "platform": {
+          "$ref": "#/$defs/Repo"
+        }
+      },
+      "required": [
+        "catalog",
+        "platform"
+      ]
+    },
+    "Resolved": {
+      "type": "object",
+      "properties": {
+        "effective": true,
+        "provenance": {
+          "description": "The level file each leaf comes from, keyed by its JSON Pointer.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "effective",
+        "provenance"
+      ]
+    },
+    "Source": {
+      "type": "object",
+      "properties": {
+        "chart": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "heldByCatalog": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "type": {
+          "description": "`helm`, `kustomize`, `jsonnet` or `manifests`; `null` for a directory\nof another repository, whose type depends on content trlctl does not\nfetch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "repository",
+        "revision",
+        "heldByCatalog"
+      ]
+    }
+  }
+}
