@@ -1,0 +1,210 @@
+/* The classes the starlight preset of `trlctl docs render` writes in the
+   layout's pages, and the menu `sidebar.mjs` builds. */
+
+:root {
+	--tl-catalogue: #9dbaff;
+	--tl-catalogue-low: #1b2a4d;
+	--tl-env: #86d9a6;
+	--tl-env-low: #173323;
+	--tl-clusterApp: #f3c27a;
+	--tl-clusterApp-low: #3a2a10;
+	--tl-instance: #cfaeff;
+	--tl-instance-low: #2e1f48;
+}
+
+:root[data-theme="light"] {
+	--tl-catalogue: #1f4fbf;
+	--tl-catalogue-low: #e6efff;
+	--tl-env: #1d7a43;
+	--tl-env-low: #e3f6ea;
+	--tl-clusterApp: #94560a;
+	--tl-clusterApp-low: #fff1d9;
+	--tl-instance: #6b31b8;
+	--tl-instance-low: #f2e8ff;
+}
+
+/* Menu: long labels end with an ellipsis, a cluster's pages are set in. */
+.sidebar-content a > span:first-child {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sidebar-content a.trlctl-child {
+	padding-inline-start: 1.5rem;
+	font-size: var(--sl-text-sm);
+}
+
+/* Levels: a chip and a bar in the colour of the level that sets a value. */
+.tl-lv-catalogue {
+	--tl-lv: var(--tl-catalogue);
+	--tl-lv-low: var(--tl-catalogue-low);
+}
+
+.tl-lv-env {
+	--tl-lv: var(--tl-env);
+	--tl-lv-low: var(--tl-env-low);
+}
+
+.tl-lv-clusterApp {
+	--tl-lv: var(--tl-clusterApp);
+	--tl-lv-low: var(--tl-clusterApp-low);
+}
+
+.tl-lv-instance {
+	--tl-lv: var(--tl-instance);
+	--tl-lv-low: var(--tl-instance-low);
+}
+
+.sl-markdown-content .tl-chip {
+	display: inline-block;
+	padding: 0 0.5rem;
+	border-radius: 0.25rem;
+	background: var(--tl-lv-low, var(--sl-color-gray-6));
+	color: var(--tl-lv, var(--sl-color-gray-2));
+	font-family: var(--__sl-font-mono);
+	font-size: var(--sl-text-xs);
+	font-weight: 600;
+	white-space: nowrap;
+	text-decoration: none;
+}
+
+.sl-markdown-content .tl-crumbs,
+.sl-markdown-content .tl-meta,
+.sl-markdown-content .tl-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 0.75rem;
+	align-items: baseline;
+	color: var(--sl-color-gray-3);
+	font-size: var(--sl-text-sm);
+}
+
+.sl-markdown-content .tl-crumbs a {
+	color: var(--sl-color-gray-3);
+}
+
+.sl-markdown-content .tl-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.5rem;
+}
+
+.sl-markdown-content .tl-callout {
+	border-inline-start: 4px solid var(--sl-color-accent);
+	background: var(--sl-color-accent-low);
+	padding: 0.75rem 1rem;
+	font-size: var(--sl-text-sm);
+}
+
+/* Configuration: the catalogue, then env ⊃ cluster ⊃ instance. */
+.sl-markdown-content .tl-tree {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.sl-markdown-content .tl-level {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	margin: 0;
+	padding: 0.5rem 0.75rem;
+	border: 1px solid var(--sl-color-hairline);
+	border-inline-start: 4px solid var(--tl-lv);
+	border-radius: 0.375rem;
+}
+
+.sl-markdown-content .tl-tree * + *,
+.sl-markdown-content .tl-chain * + * {
+	margin-top: 0;
+}
+
+.sl-markdown-content .tl-head,
+.sl-markdown-content .tl-files,
+.sl-markdown-content .tl-chain {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 0.75rem;
+	align-items: baseline;
+	font-size: var(--sl-text-sm);
+}
+
+.sl-markdown-content .tl-dir,
+.sl-markdown-content .tl-files {
+	font-family: var(--__sl-font-mono);
+	overflow-wrap: anywhere;
+}
+
+.sl-markdown-content .tl-dir {
+	color: var(--sl-color-gray-3);
+}
+
+.sl-markdown-content .tl-none {
+	color: var(--sl-color-gray-3);
+	font-size: var(--sl-text-sm);
+}
+
+/* Settings: the chain of files that set a value, the last one wins. */
+.sl-markdown-content .tl-step {
+	display: inline-flex;
+	gap: 0.25rem;
+	align-items: baseline;
+}
+
+.sl-markdown-content .tl-step s {
+	color: var(--sl-color-gray-3);
+	font-family: var(--__sl-font-mono);
+}
+
+.sl-markdown-content .tl-arrow {
+	color: var(--sl-color-gray-3);
+}
+
+.sl-markdown-content .tl-manifests td {
+	border-bottom: 0;
+	padding-block: 0.125rem;
+	padding-inline-start: 1rem;
+	font-family: var(--__sl-font-mono);
+	font-size: var(--sl-text-sm);
+}
+
+/* A kind's files share its row span: only its first row draws a rule. */
+.sl-markdown-content .tl-manifests tr.tl-first td {
+	border-top: 1px solid var(--sl-color-gray-5);
+	padding-top: 0.5rem;
+}
+
+.sl-markdown-content .tl-settings td:first-child,
+.sl-markdown-content .tl-manifests td.tl-kind {
+	width: 1%;
+	white-space: nowrap;
+}
+
+.sl-markdown-content .tl-manifests td.tl-kind {
+	padding-inline-start: 0;
+	font-family: inherit;
+	font-weight: 600;
+	vertical-align: top;
+}
+
+/* App lists: what runs where, grouped by cluster. */
+.sl-markdown-content .tl-runs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 0.75rem;
+}
+
+.sl-markdown-content .tl-where {
+	white-space: nowrap;
+}
+
+.sl-markdown-content .tl-muted {
+	color: var(--sl-color-gray-3);
+}
+
+.sl-markdown-content .tl-nowrap {
+	white-space: nowrap;
+}

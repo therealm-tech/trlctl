@@ -8,7 +8,7 @@ use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir};
 
 /// The files of the site, by path, as committed under `src/docs/site/`.
-const FILES: [(&str, &str); 10] = [
+const FILES: [(&str, &str); 11] = [
     ("package.json", include_str!("site/package.json")),
     ("package-lock.json", include_str!("site/package-lock.json")),
     ("astro.config.mjs", include_str!("site/astro.config.mjs")),
@@ -27,6 +27,7 @@ const FILES: [(&str, &str); 10] = [
         include_str!("site/src/route-data.mjs"),
     ),
     ("src/sidebar.mjs", include_str!("site/src/sidebar.mjs")),
+    ("src/layout.css", include_str!("site/src/layout.css")),
     (
         "src/content/docs/index.md",
         include_str!("site/src/content/docs/index.md"),
