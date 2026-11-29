@@ -2,7 +2,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ $.Release.Name }}
+  name: whoami
   labels:
     app.kubernetes.io/name: whoami
     app.kubernetes.io/instance: {{ $.Release.Name }}
@@ -19,6 +19,8 @@ spec:
         app.kubernetes.io/name: whoami
         app.kubernetes.io/instance: {{ $.Release.Name }}
     spec:
+      serviceAccountName: {{ $.Release.Name }}
+      automountServiceAccountToken: false
       securityContext:
         {{- toYaml .podSecurityContext | nindent 8 }}
       containers:

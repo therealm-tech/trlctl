@@ -209,8 +209,8 @@ section of the specification it breaks. A warning is marked as such, and names
 a section only when it relates to one:
 
 ```text
-clusters/nonprod-1/envs/dev/whoami/default/app.yaml: §8.2: effective configuration: `revision` must not be set when `url` is not set
-clusters/nonprod-1/envs/dev/whoami/default/app.yaml: warning: `apps/whoami/charts/whoami` does not exist in the repo catalogue: Argo CD will fail to render this source
+clusters/nonprod-1/envs/dev/apps/whoami/default/app.yaml: §8.2: effective configuration: `revision` must not be set when `url` is not set
+clusters/nonprod-1/envs/dev/apps/whoami/default/app.yaml: warning: `apps/whoami/charts/whoami` does not exist in the repo catalogue: Argo CD will fail to render this source
 ```
 
 In JSON, each finding carries `file`, `severity` (`error` or `warning`),

@@ -81,7 +81,7 @@ impl Findings {
 pub fn validate(catalog: &Path, platform: &Path) -> Result<Vec<Finding>> {
     let mut out = Findings::default();
     let apps = load_catalogue(catalog, &mut out)?;
-    let envs = load_envs(platform, &mut out)?;
+    let envs = load_envs(platform, &apps, &mut out)?;
     check_clusters(catalog, platform, &apps, &envs, &mut out)?;
     Ok(out.0.into_iter().collect())
 }
@@ -117,12 +117,17 @@ fn load_catalogue(catalog: &Path, out: &mut Findings) -> Result<BTreeMap<String,
     Ok(apps)
 }
 
-fn load_envs(platform: &Path, out: &mut Findings) -> Result<BTreeMap<(String, String), AppLevel>> {
+fn load_envs(
+    platform: &Path,
+    apps: &BTreeMap<String, AppLevel>,
+    out: &mut Findings,
+) -> Result<BTreeMap<(String, String), AppLevel>> {
     let mut envs = BTreeMap::new();
     for (env, env_dir) in subdirectories(&platform.join("envs"))? {
         check_name(&env, &format!("envs/{env}/"), out);
-        for (app, dir) in subdirectories(&env_dir)? {
-            check_name(&app, &format!("envs/{env}/{app}/"), out);
+        check_unread_env_levels(&env, &env_dir, apps, out)?;
+        for (app, dir) in subdirectories(&env_dir.join("apps"))? {
+            check_name(&app, &format!("envs/{env}/apps/{app}/"), out);
             let path = dir.join("app.yaml");
             if !is_file(&path)? {
                 debug!(dir = %dir.display(), "no env level: no app.yaml");
@@ -133,6 +138,28 @@ fn load_envs(platform: &Path, out: &mut Findings) -> Result<BTreeMap<(String, St
         }
     }
     Ok(envs)
+}
+
+/// Layout specification §5: an env level sits under `envs/<env>/apps/`. One
+/// directly under `envs/<env>/` is ignored, so its overrides silently go missing.
+fn check_unread_env_levels(
+    env: &str,
+    env_dir: &Path,
+    apps: &BTreeMap<String, AppLevel>,
+    out: &mut Findings,
+) -> Result<()> {
+    for (name, dir) in subdirectories(env_dir)? {
+        if name != "apps" && apps.contains_key(&name) && has_level_file(&dir)? {
+            out.warn(
+                &format!("envs/{env}/{name}/"),
+                Some("§5"),
+                format!(
+                    "not read: the env level of `{name}` lives under `envs/{env}/apps/{name}/`"
+                ),
+            );
+        }
+    }
+    Ok(())
 }
 
 fn check_clusters(
@@ -195,18 +222,16 @@ fn check_unread_directories(
             continue;
         }
         let file = format!("clusters/{cluster}/{name}/");
-        if has_instances(&dir)? {
+        if has_instances(&dir)? || has_instances(&dir.join("apps"))? {
             out.warn(
                 &file,
                 Some("§5"),
                 format!(
                     "not read, so the instances under it are not deployed: \
-                     the instances of the env `{name}` live under `clusters/{cluster}/envs/{name}/`"
+                     the instances of the env `{name}` live under `clusters/{cluster}/envs/{name}/apps/`"
                 ),
             );
-        } else if apps.contains_key(&name)
-            && (is_file(&dir.join("app.yaml"))? || is_file(&dir.join("values.yaml"))?)
-        {
+        } else if apps.contains_key(&name) && has_level_file(&dir)? {
             out.warn(
                 &file,
                 Some("§5"),
@@ -309,19 +334,9 @@ struct Levels<'a> {
 
 fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
     let (cluster, env) = (level.cluster, level.env);
-    for (app, app_dir) in subdirectories(env_dir)? {
-        for unread in ["app.yaml", "values.yaml"] {
-            if is_file(&app_dir.join(unread))? {
-                out.warn(
-                    &format!("clusters/{cluster}/envs/{env}/{app}/{unread}"),
-                    Some("§7.3"),
-                    format!(
-                        "not read: no configuration level sits between the env and the instance; \
-                         the env level of `{app}` is `envs/{env}/{app}/{unread}`"
-                    ),
-                );
-            }
-        }
+    check_instances_outside_apps(level, env_dir, out)?;
+    for (app, app_dir) in subdirectories(&env_dir.join("apps"))? {
+        check_intermediate_files(level, &app, &app_dir, &format!("apps/{app}"), out)?;
         for (instance, dir) in subdirectories(&app_dir)? {
             let path = dir.join("app.yaml");
             if !is_file(&path)? {
@@ -329,10 +344,14 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
                 continue;
             }
             check_name(env, &format!("clusters/{cluster}/envs/{env}/"), out);
-            check_name(&app, &format!("clusters/{cluster}/envs/{env}/{app}/"), out);
+            check_name(
+                &app,
+                &format!("clusters/{cluster}/envs/{env}/apps/{app}/"),
+                out,
+            );
             check_name(
                 &instance,
-                &format!("clusters/{cluster}/envs/{env}/{app}/{instance}/"),
+                &format!("clusters/{cluster}/envs/{env}/apps/{app}/{instance}/"),
                 out,
             );
             let file = relative(level.platform, &path);
@@ -354,6 +373,55 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
             ];
             let config = effective(levels.into_iter().flatten());
             check_effective(level.catalog, &app, &config, &file, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Layout specification §5: only `apps/` is read under
+/// `clusters/<cluster>/envs/<env>/`.
+fn check_instances_outside_apps(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
+    let (cluster, env) = (level.cluster, level.env);
+    for (name, dir) in subdirectories(env_dir)? {
+        if name == "apps" {
+            continue;
+        }
+        if holds_instances(&dir)? {
+            out.warn(
+                &format!("clusters/{cluster}/envs/{env}/{name}/"),
+                Some("§5"),
+                format!(
+                    "not read, so the instances under it are not deployed: the instances of \
+                     `{name}` live under `clusters/{cluster}/envs/{env}/apps/{name}/`"
+                ),
+            );
+        }
+        if level.apps.contains_key(&name) {
+            check_intermediate_files(level, &name, &dir, &name, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// `subpath` is `app_dir` relative to `clusters/<cluster>/envs/<env>/`.
+fn check_intermediate_files(
+    level: &Levels,
+    app: &str,
+    app_dir: &Path,
+    subpath: &str,
+    out: &mut Findings,
+) -> Result<()> {
+    let (cluster, env) = (level.cluster, level.env);
+    for unread in ["app.yaml", "values.yaml"] {
+        if is_file(&app_dir.join(unread))? {
+            out.warn(
+                &format!("clusters/{cluster}/envs/{env}/{subpath}/{unread}"),
+                Some("§7.3"),
+                format!(
+                    "not read: no configuration level sits between the env and the instance; \
+                     the env level of `{app}` is `envs/{env}/apps/{app}/{unread}`"
+                ),
+            );
         }
     }
     Ok(())
@@ -493,12 +561,25 @@ fn check_name(name: &str, file: &str, out: &mut Findings) {
     }
 }
 
+fn has_level_file(dir: &Path) -> Result<bool> {
+    Ok(is_file(&dir.join("app.yaml"))? || is_file(&dir.join("values.yaml"))?)
+}
+
+/// Whether `dir` holds `<app>/<instance>/app.yaml`.
 fn has_instances(dir: &Path) -> Result<bool> {
     for (_, app_dir) in subdirectories(dir)? {
-        for (_, instance_dir) in subdirectories(&app_dir)? {
-            if is_file(&instance_dir.join("app.yaml"))? {
-                return Ok(true);
-            }
+        if holds_instances(&app_dir)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether `app_dir` holds `<instance>/app.yaml`.
+fn holds_instances(app_dir: &Path) -> Result<bool> {
+    for (_, instance_dir) in subdirectories(app_dir)? {
+        if is_file(&instance_dir.join("app.yaml"))? {
+            return Ok(true);
         }
     }
     Ok(false)
