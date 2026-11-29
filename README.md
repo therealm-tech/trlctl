@@ -276,10 +276,13 @@ trlctl docs render --out docs/layout
 
 Or as the pages of a [Starlight](https://starlight.astro.build) site, with
 their frontmatter and links to its routes; the Mermaid diagram needs a Mermaid
-plugin in the site:
+plugin in the site. `--route-base` names the route the output directory is
+served at, so that links between pages are root-absolute, `/layout/envs/dev/`,
+as Starlight's link validator requires, and the site adds its own `base`:
 
 ```sh
-trlctl docs render --preset starlight --out site/src/content/docs/layout --clean
+trlctl docs render --preset starlight --route-base /layout/ \
+  --out site/src/content/docs/layout --clean
 ```
 
 `render` writes one page for the layout, each app, env and cluster, and each
@@ -300,7 +303,8 @@ renders again on every change to the layout or to the templates, reports
 each render or the violations that stop it on stderr, and runs until Ctrl-C.
 
 ```sh
-trlctl docs render --preset starlight --out site/src/content/docs/layout --clean --watch
+trlctl docs render --preset starlight --route-base /layout/ \
+  --out site/src/content/docs/layout --clean --watch
 ```
 
 ## Compatibility

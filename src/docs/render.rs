@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
@@ -32,8 +34,30 @@ pub enum Preset {
 pub enum LinkStyle {
     /// Relative paths to the rendered files, as GitHub and most viewers resolve them
     Files,
-    /// Relative routes, `../envs/dev/` for `envs/dev/index.md`, as a site generator such as Starlight serves them
+    /// Routes, `../envs/dev/` for `envs/dev/index.md`, as a site generator such as Starlight serves them
     Routes,
+}
+
+/// The route the output directory is served at, starting and ending with `/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteBase(String);
+
+impl FromStr for RouteBase {
+    type Err = String;
+
+    /// Accepts a path starting with `/`, and ends it with a single `/`.
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if !value.starts_with('/') {
+            return Err(format!("{value:?} does not start with `/`"));
+        }
+        Ok(Self(format!("{}/", value.trim_end_matches('/'))))
+    }
+}
+
+impl fmt::Display for RouteBase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
 impl Preset {
@@ -59,6 +83,9 @@ pub struct Options<'a> {
     pub platform: &'a Path,
     pub templates: Templates,
     pub link_style: LinkStyle,
+    /// With the `routes` style, links between pages are absolute routes under
+    /// it instead of relative ones; the `files` style ignores it.
+    pub route_base: Option<RouteBase>,
     pub out: &'a Path,
     /// Empty `out` before rendering into it.
     pub clean: bool,
@@ -74,6 +101,7 @@ enum Role {
 /// template filters.
 struct Site {
     style: LinkStyle,
+    route_base: Option<RouteBase>,
     /// Page output paths, by kind and name.
     pages: BTreeMap<(String, String), String>,
     /// Output paths of the places that have a page, by role and layout directory.
@@ -105,6 +133,7 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
     let mut json = serde_json::to_value(model)?;
     let mut site = Site {
         style: options.link_style,
+        route_base: options.route_base.clone(),
         pages: BTreeMap::new(),
         place_pages: BTreeMap::new(),
         docs: BTreeMap::new(),
@@ -852,7 +881,12 @@ impl Site {
     /// relative to the output directory, in the site's link style.
     fn link(&self, from: &str, to: &str, to_page: bool) -> String {
         if self.style == LinkStyle::Routes && to_page {
-            return relative_path(&route(from), &route(to), "/");
+            return match &self.route_base {
+                Some(RouteBase(base)) => route(to)
+                    .iter()
+                    .fold(base.clone(), |link, part| format!("{link}{part}/")),
+                None => relative_path(&route(from), &route(to), "/"),
+            };
         }
         // Site generators resolve images from the Markdown file, not its route.
         let from = segments(from);
@@ -954,11 +988,12 @@ fn passthrough(page: &Page, site: &Site) -> Result<String> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{LinkStyle, Site, first_heading, headings};
+    use super::{LinkStyle, RouteBase, Site, first_heading, headings};
 
     fn site(style: LinkStyle) -> Site {
         Site {
             style,
+            route_base: None,
             pages: BTreeMap::new(),
             place_pages: BTreeMap::new(),
             docs: BTreeMap::new(),
@@ -1018,6 +1053,42 @@ mod tests {
             site.link("envs/dev/index.md", "envs/dev/index.md", true),
             "./"
         );
+    }
+
+    #[test]
+    fn links_to_routes_under_a_route_base() {
+        let site = Site {
+            route_base: Some("/layout/".parse().unwrap()),
+            ..site(LinkStyle::Routes)
+        };
+        assert_eq!(
+            site.link(
+                "clusters/a/envs/dev/apps/x/i/index.md",
+                "envs/Dev/index.md",
+                true
+            ),
+            "/layout/envs/dev/"
+        );
+        assert_eq!(site.link("envs/dev/index.md", "index.md", true), "/layout/");
+        assert_eq!(
+            site.link(
+                "catalog/apps/x/docs/Guide.md",
+                "catalog/apps/x/docs/img/a.png",
+                false
+            ),
+            "img/a.png"
+        );
+    }
+
+    #[test]
+    fn ends_a_route_base_with_one_slash() {
+        let parse = |value: &str| value.parse::<RouteBase>().map(|base| base.to_string());
+        assert_eq!(parse("/layout"), Ok("/layout/".to_owned()));
+        assert_eq!(parse("/layout/"), Ok("/layout/".to_owned()));
+        assert_eq!(parse("/docs/layout//"), Ok("/docs/layout/".to_owned()));
+        assert_eq!(parse("/"), Ok("/".to_owned()));
+        assert!(parse("layout/").is_err());
+        assert!(parse("").is_err());
     }
 
     #[test]

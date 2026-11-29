@@ -66,8 +66,13 @@ Links are written as relative paths to the rendered files by default
 (`--link-style files`), which GitHub and most Markdown viewers follow. A site
 generator that serves `envs/dev/index.md` at the route `envs/dev/`, such as
 Starlight, needs `--link-style routes`: links to pages become relative routes,
-in lowercase. Links to images and other files stay relative to the file in
-both styles, as site generators resolve them.
+in lowercase, with a trailing `/`. With `--route-base`, the route the output
+directory is served at, they become root-absolute instead: `--route-base
+/layout/` links `envs/dev/index.md` as `/layout/envs/dev/` and the index as
+`/layout/`, which is what Starlight's link validator accepts. The route base
+starts with `/`, and a missing trailing `/` is added; it needs the `routes`
+style. Links to images and other files stay relative to the file in every
+case, as site generators resolve them.
 
 ## Example
 

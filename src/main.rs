@@ -11,7 +11,7 @@ use tracing_subscriber::EnvFilter;
 use trlctl::SPEC_VERSION;
 use trlctl::docs::export::{InvalidLayout, export};
 use trlctl::docs::model::Export;
-use trlctl::docs::render::{self, LinkStyle, Preset, Templates};
+use trlctl::docs::render::{self, LinkStyle, Preset, RouteBase, Templates};
 use trlctl::docs::watch::watch;
 use trlctl::init::{self, Prompt, Scope};
 use trlctl::validate::{Finding, Severity, validate};
@@ -92,6 +92,15 @@ struct RenderArgs {
     /// How links between pages are written; defaults to the preset's, `files` with `--templates`
     #[arg(long, env = "TRLCTL_DOCS_LINK_STYLE", value_enum)]
     link_style: Option<LinkStyle>,
+
+    /// Route the output directory is served at, e.g. `/layout/`, to link pages by absolute routes
+    ///
+    /// Starts with `/`; a missing trailing `/` is added. Links between pages
+    /// become this route followed by the page's, as Starlight's link
+    /// validator requires; links to other files stay relative. Needs the
+    /// `routes` link style.
+    #[arg(long, env = "TRLCTL_DOCS_ROUTE_BASE")]
+    route_base: Option<RouteBase>,
 
     /// Empty the output directory before rendering into it
     #[arg(long, env = "TRLCTL_DOCS_CLEAN", value_parser = BoolishValueParser::new())]
@@ -237,6 +246,9 @@ fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {
 }
 
 fn run_docs_render(args: &RenderArgs) -> Result<ExitCode> {
+    if args.route_base.is_some() && link_style(args) == LinkStyle::Files {
+        bail!("--route-base needs the routes link style: links to files have no route");
+    }
     if args.watch {
         return run_docs_watch(args);
     }
@@ -289,10 +301,19 @@ fn run_docs_watch(args: &RenderArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The link style asked for, else that of the templates: the preset's, or
+/// `files` for a template directory.
+fn link_style(args: &RenderArgs) -> LinkStyle {
+    args.link_style.unwrap_or(match args.templates {
+        Some(_) => LinkStyle::Files,
+        None => args.preset.link_style(),
+    })
+}
+
 fn render_pass(args: &RenderArgs, model: &Export, clean: bool) -> Result<Vec<PathBuf>> {
-    let (templates, default_style) = match &args.templates {
-        Some(dir) => (Templates::Dir(dir.clone()), LinkStyle::Files),
-        None => (Templates::Preset(args.preset), args.preset.link_style()),
+    let templates = match &args.templates {
+        Some(dir) => Templates::Dir(dir.clone()),
+        None => Templates::Preset(args.preset),
     };
     render::render(
         model,
@@ -300,7 +321,8 @@ fn render_pass(args: &RenderArgs, model: &Export, clean: bool) -> Result<Vec<Pat
             catalog: &args.layout.catalog,
             platform: &args.layout.platform,
             templates,
-            link_style: args.link_style.unwrap_or(default_style),
+            link_style: link_style(args),
+            route_base: args.route_base.clone(),
             out: &args.out,
             clean,
         },
