@@ -72,43 +72,59 @@ pub(super) fn check_catalogue_source(
     }
     let app_dir = catalog.join("apps").join(app);
     if kind == Kind::Chart {
-        check_chart_dependencies(catalog, &app_dir, &dir, out)?;
-    } else {
-        if is_file(&dir.join("Chart.yaml"))? {
-            out.push(
-                &relative(catalog, &dir.join("Chart.yaml")),
-                "§8.3",
-                format!(
-                    "`{path}` must not contain a `Chart.yaml`: only `{charts}<chart>` holds a chart"
-                ),
-            );
-        }
-        if kind == Kind::Jsonnet {
-            check_jsonnet_directory(catalog, path, &dir, out)?;
-        } else {
-            check_kustomization(catalog, &app_dir, &dir, out)?;
+        return check_chart_dependencies(catalog, &app_dir, &dir, out);
+    }
+    if is_file(&dir.join("Chart.yaml"))? {
+        out.push(
+            &relative(catalog, &dir.join("Chart.yaml")),
+            "§8.3",
+            format!(
+                "`{path}` must not contain a `Chart.yaml`: only `{charts}<chart>` holds a chart"
+            ),
+        );
+    }
+    if kind == Kind::Jsonnet {
+        check_jsonnet_directory(catalog, path, &dir, out)?;
+    } else if is_kustomization(&dir)? {
+        return check_kustomization(catalog, &app_dir, &dir, out);
+    }
+    let evaluated = evaluated_jsonnet_files(catalog, Path::new(path))?;
+    check_jsonnet_imports(catalog, app, kind, Path::new(path), evaluated, out)
+}
+
+/// The files Jsonnet evaluates: only those directly in the source directory, any
+/// other being read through an import (§8.3). Paths are relative to the catalogue.
+fn evaluated_jsonnet_files(catalog: &Path, source: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in entries(&catalog.join(source))? {
+        let path = source.join(entry.file_name());
+        if path.extension().is_some_and(|ext| ext == "jsonnet") && is_file(&entry.path())? {
+            files.push(path);
         }
     }
-    check_jsonnet_imports(catalog, app, kind, Path::new(path), out)
+    Ok(files)
+}
+
+fn is_kustomization(dir: &Path) -> Result<bool> {
+    for name in KUSTOMIZATION_FILES {
+        if is_file(&dir.join(name))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn is_directory_name(segment: &str) -> bool {
     !matches!(segment, "" | "." | "..") && !segment.contains('/')
 }
 
-/// Only the files directly in the directory count, as for the source type (§8.3).
 fn check_jsonnet_directory(
     catalog: &Path,
     path: &str,
     dir: &Path,
     out: &mut Findings,
 ) -> Result<()> {
-    let mut has_jsonnet = false;
-    for entry in entries(dir)? {
-        let entry = entry.path();
-        has_jsonnet |= entry.extension().is_some_and(|ext| ext == "jsonnet") && is_file(&entry)?;
-    }
-    if !has_jsonnet {
+    if evaluated_jsonnet_files(catalog, Path::new(path))?.is_empty() {
         out.push(
             &format!("{path}/"),
             "§6.6",
@@ -198,19 +214,19 @@ fn check_chart_dependencies(
     Ok(())
 }
 
-/// Checks the imports of the Jsonnet files under `source`, and of every file
+/// Checks the imports of the `evaluated` files of `source`, and of every file
 /// they reach. Paths are relative to the catalogue.
 fn check_jsonnet_imports(
     catalog: &Path,
     app: &str,
     kind: Kind,
     source: &Path,
+    evaluated: Vec<PathBuf>,
     out: &mut Findings,
 ) -> Result<()> {
     let app_dir = Path::new("apps").join(app);
     let libraries = Path::new(LIBRARIES);
-    let mut pending = Vec::new();
-    collect_jsonnet_files(catalog, source, &mut pending)?;
+    let mut pending = evaluated;
     let mut checked = BTreeSet::new();
     while let Some(file) = pending.pop() {
         if !checked.insert(file.clone()) {
@@ -261,21 +277,6 @@ fn check_jsonnet_imports(
                     ),
                 );
             }
-        }
-    }
-    Ok(())
-}
-
-fn collect_jsonnet_files(catalog: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
-    for entry in entries(&catalog.join(dir))? {
-        let path = dir.join(entry.file_name());
-        if is_dir(&entry.path())? {
-            collect_jsonnet_files(catalog, &path, files)?;
-        } else if path
-            .extension()
-            .is_some_and(|ext| ext == "jsonnet" || ext == "libsonnet")
-        {
-            files.push(path);
         }
     }
     Ok(())
