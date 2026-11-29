@@ -1,10 +1,13 @@
-{% extends "markdown/instance.md.j2" %}
-{% block frontmatter %}
+{% import "starlight/macros.j2" as m %}
 ---
-title: {{ page.title | tojson }}
+title: {{ instance.app | tojson }}
 sidebar:
-  label: {{ (instance.app if instance.instance == "default" else instance.app ~ "/" ~ instance.instance) | tojson }}
+  label: {{ m.where(instance) | tojson }}
 ---
 
-{% endblock %}
-{% block heading %}{% endblock %}
+<div class="tl-crumbs">Clusters › <a href="{{ link("cluster", instance.cluster) }}">{{ instance.cluster }}</a> › <a href="{{ link("cluster", instance.cluster) }}#{{ instance.env | lower }}">{{ instance.env }}</a> › {{ instance.app }}</div>
+<div class="tl-meta">{% if instance.source.chart %}<code>{{ instance.source.chart }}</code> {% endif %}{{ m.version(instance) }}</div>
+{% set others = model.catalog.apps[instance.app].instances | reject("eq", instance.id) | list %}
+<p class="tl-callout">Instance of <a href="{{ link("app", instance.app) }}">{{ instance.app }}</a> on {{ instance.cluster }}, env {{ instance.env }}{% if instance.instance != "default" %}, named {{ instance.instance }}{% endif %}.{% if others %} Also on: {% for id in others %}<a href="{{ link("instance", id) }}">{{ m.where(model.instances[id]) }}</a>{% if not loop.last %} · {% endif %}{% endfor %}.{% endif %}</p>
+
+{{ m.body(instance.id, instance, model.instances) }}

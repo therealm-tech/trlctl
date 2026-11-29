@@ -1,51 +1,54 @@
-{% block frontmatter %}{% endblock %}
-{% block heading %}
+{% import "markdown/macros.j2" as m %}
 # {{ page.title }}
 
-{% endblock %}
 {% set root = model.platform.documentation %}
 {% if root.readme %}
-{{ root.readme | markdown(strip_title=true) }}
+{{ root.readme | markdown(strip_title=true, lead=true) }}
 
 {% endif %}
 {% set catalog_docs = model.catalog.documentation %}
-{% if catalog_docs and catalog_docs.readme %}
-## Catalogue
-
-{{ catalog_docs.readme | markdown(strip_title=true, shift=1) }}
-
-{% endif %}
 {% set docs = root.docs + (catalog_docs.docs if catalog_docs else []) %}
-{% if docs %}
-## Documentation
-
-{% for item in docs %}
-- [{{ item.title }}]({{ item | href }})
+{% set ns = namespace(links=[], dirs=[]) %}
+{% for name in model.platform.clusters %}
+{% set ns.links = ns.links + ["[" ~ name ~ "](" ~ link("cluster", name) ~ ")"] %}
 {% endfor %}
-
+{% for name, cluster in model.platform.clusters | items if cluster.bootstrap %}
+{% set ns.links = ns.links + ["[" ~ ("Bootstrap" if model.platform.clusters | length == 1 else "Bootstrap " ~ name) ~ "](" ~ (cluster.bootstrap | href) ~ ")"] %}
+{% endfor %}
+{% for doc in docs %}
+{% set parts = doc.path | split("/") | list %}
+{% set dir = parts[:-1] | join("/") %}
+{% if parts | length == 2 %}
+{% set ns.links = ns.links + ["[" ~ doc.title ~ "](" ~ (doc | href) ~ ")"] %}
+{% elif dir not in ns.dirs %}
+{% set ns.dirs = ns.dirs + [dir] %}
+{% set readme = docs | selectattr("path", "eq", dir ~ "/README.md") | first %}
+{% set ns.links = ns.links + ["[" ~ (readme.title if readme else parts[-2]) ~ "](" ~ ((readme or doc) | href) ~ ")"] %}
 {% endif %}
+{% endfor %}
+{% if root.readme %}
+{% set ns.links = ns.links + ["[Repository guide](" ~ (root.readme | href) ~ ")"] %}
+{% endif %}
+{% if catalog_docs and catalog_docs.readme %}
+{% set ns.links = ns.links + ["[Catalogue guide](" ~ (catalog_docs.readme | href) ~ ")"] %}
+{% endif %}
+{{ ns.links | join(" · ") }}
+
 ## Apps
 
-| App | Instances |
-| --- | ---: |
+| App | Chart | Type | Version | Runs on |
+| --- | --- | --- | --- | --- |
 {% for name, app in model.catalog.apps | items %}
-| [{{ name }}]({{ link("app", name) }}) | {{ app.instances | length }} |
+{% set app_ns = namespace(instances=[], versions=[], clusters=[]) %}
+{% for id in app.instances %}
+{% set instance = model.instances[id] %}
+{% set app_ns.instances = app_ns.instances + [instance] %}
+{% if m.shows_version(instance) and instance.source.revision not in app_ns.versions %}{% set app_ns.versions = app_ns.versions + [instance.source.revision] %}{% endif %}
+{% if instance.cluster not in app_ns.clusters %}{% set app_ns.clusters = app_ns.clusters + [instance.cluster] %}{% endif %}
 {% endfor %}
-
-## Envs
-
-| Env | Instances |
-| --- | ---: |
-{% for name, env in model.platform.envs | items %}
-| [{{ name }}]({{ link("env", name) }}) | {{ env.instances | length }} |
-{% endfor %}
-
-## Clusters
-
-| Cluster | Catalogue revision | Platform revision |
-| --- | --- | --- |
-{% for name, cluster in model.platform.clusters | items %}
-| [{{ name }}]({{ link("cluster", name) }}) | `{{ cluster.repo.catalog.revision }}` | `{{ cluster.repo.platform.revision }}` |
+{% set sources = app_ns.instances | map(attribute="source") | list %}
+{% set charts = sources | map(attribute="chart") | reject("none") | unique | list %}
+| [{{ name }}]({{ link("app", name) }}) | {% if charts %}`{{ charts | join(", ") }}`{% endif %} | {{ sources | map(attribute="type") | reject("none") | unique | join(", ") }} | {% if app_ns.versions %}`{{ app_ns.versions | join("`, `") }}`{% endif %} | {% for cluster in app_ns.clusters | sort %}{{ cluster }} ({{ app_ns.instances | selectattr("cluster", "eq", cluster) | map(attribute="env") | unique | sort | join(", ") }}){% if not loop.last %} · {% endif %}{% endfor %} |
 {% endfor %}
 {% if model.dependencyGraph.edges %}
 

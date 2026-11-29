@@ -110,7 +110,7 @@ npm --prefix src/docs/site install
 task site:test
 ```
 
-`task site:test` runs the tests of the site's sidebar, in
+`task site:test` runs the tests of the site's sidebar and links, in
 [`tests/site/`](tests/site/), then, through
 [`scripts/site-test.sh`](scripts/site-test.sh), creates the site for a copy of
 [`tests/fixtures/example/`](tests/fixtures/example/), installs it with

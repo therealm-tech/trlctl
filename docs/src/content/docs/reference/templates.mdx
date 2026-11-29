@@ -39,7 +39,7 @@ kind; a kind without a template renders no page.
 | `env` | env that has an instance | `envs/<env>/index.<ext>` |
 | `cluster` | cluster | `clusters/<cluster>/index.<ext>` |
 | `instance` | instance | `clusters/<cluster>/envs/<env>/apps/<app>/<instance>/index.<ext>` |
-| `doc` | Markdown document of a `docs/` directory | its path in the layout, the catalogue's under `catalog/`, with the template's extension |
+| `doc` | Markdown document of a `docs/` directory, and `BOOTSTRAP.md` of a cluster | its path in the layout, the catalogue's under `catalog/`, with the template's extension |
 
 Without a `doc` template, each document is written as it is, with its relative
 links rewritten. The files of `docs/` that documents reference, such as
@@ -68,7 +68,7 @@ Every template receives:
 Every document of the model, a `README.md`, a `BOOTSTRAP.md` or a page of
 `docs/`, also carries `role` (`catalog` or `platform`), `title` (its first
 level-one heading, else its file name) and `output` (the path of its page,
-`null` for a `README.md` or a `BOOTSTRAP.md`, which have none).
+`null` for a `README.md`, which has none).
 
 The inventory's index page reads the whole `model`: it walks
 `model.instances`, keyed by instance id, with MiniJinja's `items` filter, and
@@ -102,10 +102,11 @@ than printing nothing.
 
 | Name | Use | Gives |
 | --- | --- | --- |
-| `markdown` | `{{ doc \| markdown }}` | the document's content, its relative links and images rewritten to work from the current page, and its links to repository files pointed at the forge ([links to repository files](/guides/docs-render/#links-to-repository-files)). `strip_title=true` drops its first level-one heading; `shift=2` lowers its headings by two levels. |
+| `markdown` | `{{ doc \| markdown }}` | the document's content, its relative links and images rewritten to work from the current page, and its links to repository files pointed at the forge ([links to repository files](/guides/docs-render/#links-to-repository-files)). `strip_title=true` drops its first level-one heading; `shift=2` lowers its headings by two levels; `lead=true` keeps only the text before its first remaining heading. |
 | `href` | `{{ doc \| href }}` | the link from the current page to the page of a `docs/` document |
 | `link` | `{{ link("instance", id) }}` | the link from the current page to the page of an `app`, `env`, `cluster` or `instance` by name or id, or `link("index")` |
 | `source_url` | `{{ source_url(cluster, "platform", "clusters/mgmt-1/") }}` | the forge URL of a file of the repository `cluster` reads the `catalog` or `platform` role from, or of a directory when the path ends with `/` or is empty. The path is relative to that role's layout root, and the revision is the one the cluster's `cluster.yaml` declares. `none` when no forge is known for that repository, so test it before linking. With `--source-url`, its template gives the URL, whatever revision the cluster declares. An unknown cluster or role fails the render. |
+| `levels` | `{% for level in levels(instance.id) %}` | the four levels of an instance, the catalogue first: for each, its `level`, its `name` (`catalogue`, the env, the cluster or the instance), the `role` and `dir` of its directory, ending with `/`, the `files` of it that set something for the instance (`app.yaml`, a binding file, a values file, `manifests/`), and whether it is `documented` |
 | `node_id` | `{{ id \| node_id }}` | the id with every character but letters and digits replaced by `_`, for a Mermaid node |
 | `yaml` | `{{ instance.config.effective \| yaml }}` | the value as YAML |
 | `tojson` | `{{ page.title \| tojson }}` | the value as JSON, which is also a valid YAML scalar for a frontmatter |
@@ -120,5 +121,10 @@ which one a site needs.
 
 The builtin presets are templates of this kind, embedded in the binary:
 [`src/docs/presets/`](https://github.com/therealm-tech/trlctl/tree/main/src/docs/presets).
-The `starlight` preset extends the `markdown` one and only overrides its
-frontmatter and heading blocks.
+Each keeps the blocks its pages share in a
+`macros.j2` it imports: the `markdown` preset writes plain Markdown, the
+`starlight` one raw HTML for its tables and levels. The presets also plan
+fewer pages than a template directory gets: no page for the only instance of
+an app, which its app's page shows, nor for an undocumented env among a single
+one, and a page for the root `README.md`; the
+[`docs render` guide](/guides/docs-render/#what-it-writes) lists them.

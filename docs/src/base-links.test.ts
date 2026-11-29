@@ -28,4 +28,13 @@ describe("baseLinks", () => {
 		assert.match(html, /href="\/next\/reference\/tools\/"/);
 		assert.match(html, /href="\/next\/reference\/configuration\/"/);
 	});
+
+	it("rewrites the links of raw HTML", () => {
+		const { html } = markdownToHtml(
+			'<div class="tl-tree">\n<a href="/example/catalog/apps/whoami/">whoami</a> <a href="https://example.com/">out</a>\n</div>\n',
+			{ mdastPlugins: [baseLinks("/next/")] },
+		);
+		assert.match(html, /href="\/next\/example\/catalog\/apps\/whoami\/"/);
+		assert.match(html, /href="https:\/\/example.com\/"/);
+	});
 });

@@ -101,7 +101,7 @@ fn renders_a_site_s_pages_from_its_settings() {
         .success();
     let index = fs::read_to_string(layout.join("site/src/content/docs/layout/index.md")).unwrap();
     assert!(index.starts_with("---\ntitle: "));
-    assert!(index.contains("](/layout/catalog/apps/whoami/)"));
+    assert!(index.contains("href=\"/layout/catalog/apps/whoami/\""));
 }
 
 #[test]

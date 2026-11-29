@@ -1,10 +1,51 @@
-{% extends "markdown/cluster.md.j2" %}
-{% block frontmatter %}
+{% import "starlight/macros.j2" as m %}
 ---
 title: {{ page.title | tojson }}
 sidebar:
   label: {{ cluster.name | tojson }}
 ---
 
-{% endblock %}
-{% block heading %}{% endblock %}
+<div class="tl-crumbs">Clusters › {{ cluster.name }}</div>
+
+{% if cluster.documentation.readme %}
+{{ cluster.documentation.readme | markdown(strip_title=true) }}
+
+{% endif %}
+<table>
+<tbody>
+<tr><th>Envs</th><td>{% for name in cluster.envs %}<a href="#{{ name | lower }}">{{ name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
+{% for role, label in [("catalog", "Catalogue"), ("platform", "Platform")] %}
+{% set repo = cluster.repo[role] %}
+<tr><th>{{ label }}</th><td>{{ m.source(cluster.name, role, "", repo.url) }} <code>{{ repo.revision }}</code>{% if repo.path %} <code>{{ repo.path }}</code>{% endif %}</td></tr>
+{% endfor %}
+{% if cluster.bootstrap %}
+<tr><th>Bootstrap</th><td><a href="{{ cluster.bootstrap | href }}">{{ cluster.bootstrap.title or "BOOTSTRAP.md" }}</a></td></tr>
+{% endif %}
+</tbody>
+</table>
+{{ m.documents(cluster.documentation) }}
+{% for env_name, env in cluster.envs | items %}
+
+## {{ env_name }}
+
+{% if link("env", env_name) != link("index") %}
+[Env page]({{ link("env", env_name) }})
+
+{% endif %}
+{% if env.documentation.readme %}
+{{ env.documentation.readme | markdown(strip_title=true, shift=1) }}
+
+{% endif %}
+{% for item in env.documentation.docs %}
+- [{{ item.title }}]({{ item | href }})
+{% endfor %}
+<table>
+<thead><tr><th>App</th><th>Chart</th><th>Version</th><th>Set for {{ cluster.name }} · {{ env_name }}</th></tr></thead>
+<tbody>
+{% for id in env.instances %}
+{% set instance = model.instances[id] %}
+<tr><td><a href="{{ link("instance", id) }}">{{ instance.app }}{% if instance.instance != "default" %} · {{ instance.instance }}{% endif %}</a></td><td>{% if instance.source.chart %}<code>{{ instance.source.chart }}</code>{% endif %}</td><td class="tl-nowrap">{{ m.version(instance) }}</td><td>{{ m.below(id, instance) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endfor %}

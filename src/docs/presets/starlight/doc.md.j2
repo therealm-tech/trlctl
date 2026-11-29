@@ -1,5 +1,19 @@
+{% import "starlight/macros.j2" as m %}
+{% set parts = doc.path | split("/") | list %}
+{% set bootstrap = doc.role == "platform" and parts | length == 3 and parts[0] == "clusters" and parts[2] == "BOOTSTRAP.md" %}
+{% set guide = doc.path == "README.md" %}
+{% set cluster = parts[1] if bootstrap else (model.platform.clusters | list | first) %}
 ---
 title: {{ page.title | tojson }}
+{% if bootstrap or guide %}
+sidebar:
+  label: {{ ("Bootstrap" if bootstrap else "Repository guide" if doc.role == "platform" else "Catalogue guide") | tojson }}
+{% endif %}
 ---
+
+{% if bootstrap %}
+<div class="tl-crumbs">Clusters › <a href="{{ link("cluster", cluster) }}">{{ cluster }}</a></div>
+{% endif %}
+<div class="tl-meta">{{ m.source(cluster, doc.role, doc.path, doc.path) }}</div>
 
 {{ doc | markdown(strip_title=true) }}

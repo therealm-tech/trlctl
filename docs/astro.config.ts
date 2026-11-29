@@ -29,7 +29,8 @@ export default defineConfig({
 				"Scaffold, validate and document Git repositories that follow the THEREALM GitOps layout.",
 			logo: { src: "./assets/therealm-mark.svg" },
 			favicon: "/favicon.svg",
-			customCss: ["./src/styles/theme.css"],
+			// The example layout's pages use the styles of the site `trlctl docs site` creates.
+			customCss: ["./src/styles/theme.css", "../src/docs/site/src/layout.css"],
 			components: {
 				Banner: "./src/components/Banner.astro",
 				SocialIcons: "./src/components/SocialIcons.astro",

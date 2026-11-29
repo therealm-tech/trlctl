@@ -60,20 +60,30 @@ and fails on a broken internal link. Both run `npm run render`, that is
   graph, at versions trlctl's own tests build with;
 - `astro.config.mjs`, which reads `trlctl-site.json`, and a route
   middleware that builds the [sidebar](#the-sidebar) of the rendered pages;
+- `src/layout.css`, the styles of the rendered pages: the levels of a
+  configuration, their colours, the tables of settings and manifests;
 - `src/content/docs/index.md`, the home page, next to which your own pages go;
 - a `.gitignore` that leaves out the dependencies, the build, and the rendered
   pages, which come from the layout.
 
 ## The sidebar
 
-The sidebar starts with the layout's overview, then lists the rendered pages
-by what they document, under *Apps*, *Envs*, *Clusters* and *Docs*:
+The sidebar lists the rendered pages in this order:
 
-- an app or an env is a link, or a group when it has documents of its own;
-- a cluster is a group of its page and its envs, each listing its instances by
-  app, followed by `/<instance>` for an instance not named `default`;
-- a document of `docs/` sits with the closest app, env, cluster or cluster env
-  it belongs to, and under *Docs* otherwise.
+- *Overview*, the layout's page;
+- *Apps*, one link per app, or a group when the app has documents of its own;
+  an instance page is left out, and its app is marked as the current page on
+  it;
+- *Clusters*, each followed by its *Bootstrap* and its documents, set in;
+- *Envs*, only when there are several;
+- a group per subdirectory of a root `docs/`, named after the title of its
+  `README.md`, which opens it; the documents directly in `docs/` follow as
+  links;
+- the *Repository guide*, the root `README.md` in full, and the *Catalogue
+  guide* when the catalogue has a root of its own.
+
+A label too long for the sidebar ends with an ellipsis and shows in full on
+hover.
 
 `src/sidebar.mjs` builds it from the pages' routes under `/layout/`.
 

@@ -1,10 +1,44 @@
-{% extends "markdown/app.md.j2" %}
-{% block frontmatter %}
+{% import "starlight/macros.j2" as m %}
 ---
 title: {{ page.title | tojson }}
 sidebar:
   label: {{ app.name | tojson }}
 ---
 
-{% endblock %}
-{% block heading %}{% endblock %}
+{% set ids = app.instances %}
+{% set first = model.instances[ids[0]] if ids else none %}
+<div class="tl-crumbs"><a href="{{ link("index") }}#apps">Apps</a> › {{ app.name }}</div>
+{% if first and (first.source.chart or ids | length == 1 and m.shows_version(first)) %}
+<div class="tl-meta">{% if first.source.chart %}<code>{{ first.source.chart }}</code> {% endif %}{{ m.version(first) if ids | length == 1 }}</div>
+{% endif %}
+
+{% if app.documentation.readme %}
+{{ app.documentation.readme | markdown(strip_title=true) }}
+
+{% endif %}
+{{ m.documents(app.documentation) }}
+{% if ids | length == 1 %}
+{{ m.body(ids[0], first, model.instances) }}
+{% elif ids %}
+{% set ns = namespace(clusters=[]) %}
+{% for id in ids %}{% if model.instances[id].cluster not in ns.clusters %}{% set ns.clusters = ns.clusters + [model.instances[id].cluster] %}{% endif %}{% endfor %}
+## {{ ids | length }} instances on {{ ns.clusters | length }} {{ "cluster" if ns.clusters | length == 1 else "clusters" }}
+
+<table>
+<thead><tr><th>Instance</th><th>Version</th><th>Set below the catalogue</th></tr></thead>
+<tbody>
+{% for id in ids %}
+{% set instance = model.instances[id] %}
+<tr><td><a href="{{ link("instance", id) }}">{{ m.where(instance) }}</a></td><td class="tl-nowrap">{{ m.version(instance) }}</td><td>{{ m.below(id, instance) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+## Catalogue
+
+What every instance starts from.
+
+{{ m.configuration(ids[0], first, catalogue_only=true) }}
+{% else %}
+`{{ app.name }}` has no instance.
+{% endif %}

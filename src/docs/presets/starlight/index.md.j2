@@ -1,10 +1,75 @@
-{% extends "markdown/index.md.j2" %}
-{% block frontmatter %}
+{% import "starlight/macros.j2" as m %}
 ---
 title: {{ page.title | tojson }}
 sidebar:
   label: "Overview"
 ---
 
-{% endblock %}
-{% block heading %}{% endblock %}
+{% set root = model.platform.documentation %}
+{% if root.readme %}
+{{ root.readme | markdown(strip_title=true, lead=true) }}
+
+{% endif %}
+{% set catalog_docs = model.catalog.documentation %}
+{% set docs = root.docs + (catalog_docs.docs if catalog_docs else []) %}
+<div class="tl-links">
+{% for name in model.platform.clusters %}
+<a href="{{ link("cluster", name) }}">{{ name }}</a>
+{% endfor %}
+{% for name, cluster in model.platform.clusters | items if cluster.bootstrap %}
+<a href="{{ cluster.bootstrap | href }}">{{ "Bootstrap" if model.platform.clusters | length == 1 else "Bootstrap " ~ name }}</a>
+{% endfor %}
+{% set ns = namespace(dirs=[]) %}
+{% for doc in docs %}
+{% set parts = doc.path | split("/") | list %}
+{% set dir = parts[:-1] | join("/") %}
+{% if parts | length == 2 %}
+<a href="{{ doc | href }}">{{ doc.title }}</a>
+{% elif dir not in ns.dirs %}
+{% set ns.dirs = ns.dirs + [dir] %}
+{% set readme = docs | selectattr("path", "eq", dir ~ "/README.md") | first %}
+<a href="{{ (readme or doc) | href }}">{{ readme.title if readme else parts[-2] }}</a>
+{% endif %}
+{% endfor %}
+{% if root.readme %}
+<a href="{{ root.readme | href }}">Repository guide</a>
+{% endif %}
+{% if catalog_docs and catalog_docs.readme %}
+<a href="{{ catalog_docs.readme | href }}">Catalogue guide</a>
+{% endif %}
+</div>
+
+## Apps
+
+<table class="tl-apps">
+<thead><tr><th>App</th><th>Chart</th><th>Type</th><th>Version</th><th>Runs on</th></tr></thead>
+<tbody>
+{% for name, app in model.catalog.apps | items %}
+{% set ns = namespace(instances=[], versions=[], clusters=[]) %}
+{% for id in app.instances %}
+{% set instance = model.instances[id] %}
+{% set ns.instances = ns.instances + [instance] %}
+{% if m.shows_version(instance) and instance.source.revision not in ns.versions %}{% set ns.versions = ns.versions + [instance.source.revision] %}{% endif %}
+{% if instance.cluster not in ns.clusters %}{% set ns.clusters = ns.clusters + [instance.cluster] %}{% endif %}
+{% endfor %}
+{% set sources = ns.instances | map(attribute="source") | list %}
+{% set charts = sources | map(attribute="chart") | reject("none") | unique | list %}
+<tr><td><a href="{{ link("app", name) }}">{{ name }}</a></td><td>{% if charts %}<code>{{ charts | join(", ") }}</code>{% endif %}</td><td>{{ sources | map(attribute="type") | reject("none") | unique | join(", ") }}</td><td class="tl-nowrap">{{ ns.versions | join(", ") }}</td><td><span class="tl-runs">
+{%- for cluster in ns.clusters | sort %}
+<span class="tl-where">{{ cluster }} <span class="tl-muted">{{ ns.instances | selectattr("cluster", "eq", cluster) | map(attribute="env") | unique | sort | join(", ") }}</span></span>
+{%- endfor %}
+</span></td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if model.dependencyGraph.edges %}
+
+## Dependencies
+
+```mermaid
+flowchart LR
+{% for edge in model.dependencyGraph.edges %}
+  {{ edge.from | node_id }}["{{ edge.from }}"] --> {{ edge.to | node_id }}["{{ edge.to }}"]
+{% endfor %}
+```
+{% endif %}

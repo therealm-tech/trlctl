@@ -16,6 +16,7 @@ use tracing::{debug, warn};
 
 use super::documentation::REFERENCE;
 use super::forge::{Forge, cluster_forges, forges};
+use super::levels::levels;
 use super::model::Export;
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir, relative, unreadable};
@@ -185,7 +186,7 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
     plan_documentation(&mut json, &extensions, planning, &mut site);
     let pages = plan_pages(&json, &extensions, planning, &mut site);
     let site = Arc::new(site);
-    let env = environment(&sources, &site)?;
+    let env = environment(&sources, &site, &json)?;
     prepare_out(options)?;
     let mut written = Vec::new();
     let model = Template::from(Serde(&json));
@@ -261,12 +262,14 @@ fn preset_sources(preset: Preset) -> Sources {
         "markdown/env.md.j2",
         "markdown/cluster.md.j2",
         "markdown/instance.md.j2",
+        "markdown/macros.j2",
         "starlight/index.md.j2",
         "starlight/app.md.j2",
         "starlight/env.md.j2",
         "starlight/cluster.md.j2",
         "starlight/instance.md.j2",
         "starlight/doc.md.j2",
+        "starlight/macros.j2",
     ];
     let prefix = match preset {
         Preset::Markdown => "markdown/",
@@ -771,15 +774,19 @@ fn plan_pages(
                 .and_then(Value::as_str)
                 .unwrap_or_default()
         };
-        let app_dir = format!(
-            "clusters/{}/envs/{}/apps/{}",
-            field("cluster"),
-            field("env"),
-            field("app")
-        );
-        let dir = format!("{app_dir}/{}", field("instance"));
-        if planning == Planning::Compact && instance_count(json, field("app")) == 1 {
-            planner.alias("instance", &id, "app", field("app"), &[app_dir, dir]);
+        let (cluster, env, app) = (field("cluster"), field("env"), field("app"));
+        let instances = format!("clusters/{cluster}/envs/{env}/apps/{app}");
+        let dir = format!("{instances}/{}", field("instance"));
+        if planning == Planning::Compact && instance_count(json, app) == 1 {
+            // Its only instance is all the app runs: every level directory
+            // of it documents the app.
+            let places = [
+                format!("envs/{env}/apps/{app}"),
+                format!("clusters/{cluster}/apps/{app}"),
+                instances,
+                dir,
+            ];
+            planner.alias("instance", &id, "app", app, &places);
             continue;
         }
         planner.add(
@@ -860,7 +867,7 @@ fn collect_documents(value: &Value, out: &mut Vec<Value>) {
     }
 }
 
-fn environment(sources: &Sources, site: &Arc<Site>) -> Result<Environment<'static>> {
+fn environment(sources: &Sources, site: &Arc<Site>, json: &Value) -> Result<Environment<'static>> {
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::SemiStrict);
     env.set_syntax(
@@ -924,6 +931,16 @@ fn environment(sources: &Sources, site: &Arc<Site>) -> Result<Environment<'stati
                 .map_or_else(|| Template::from(()), Template::from))
         },
     );
+    let instances = Arc::new(json.get("instances").cloned().unwrap_or_default());
+    env.add_function("levels", move |id: String| -> Result<Template, Error> {
+        let instance = instances.get(&id).ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidOperation,
+                format!("no instance named {id:?}"),
+            )
+        })?;
+        Ok(Template::from(Serde(levels(instance))))
+    });
     env.add_filter("node_id", |id: String| -> String {
         id.chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -947,7 +964,8 @@ fn current_output(state: &State) -> Result<String, Error> {
 
 /// The content of a document, its relative links rewritten for the current
 /// page; with `strip_title`, without its first level-one heading; with
-/// `shift`, its headings that many levels lower.
+/// `shift`, its headings that many levels lower; with `lead`, only the text
+/// before its first remaining heading.
 fn markdown_filter(
     state: &State,
     doc: &Template,
@@ -956,6 +974,7 @@ fn markdown_filter(
 ) -> Result<String, Error> {
     let strip_title: bool = kwargs.get::<Option<bool>>("strip_title")?.unwrap_or(false);
     let shift: usize = kwargs.get::<Option<usize>>("shift")?.unwrap_or(0);
+    let lead: bool = kwargs.get::<Option<bool>>("lead")?.unwrap_or(false);
     kwargs.assert_all_used()?;
     let text = |key: &str| -> Result<String, Error> {
         Ok(doc
@@ -972,7 +991,12 @@ fn markdown_filter(
     };
     let page = current_output(state)?;
     let content = rewrite_links(&content, &path, role, &page, site);
-    Ok(headings(&content, strip_title, shift))
+    let content = headings(&content, strip_title, shift);
+    Ok(if lead {
+        before_heading(&content)
+    } else {
+        content
+    })
 }
 
 fn rewrite_links(content: &str, path: &str, role: Role, page: &str, site: &Site) -> String {
@@ -1129,6 +1153,22 @@ fn relative_path(from: &[String], to: &[String], trail: &str) -> String {
     format!("{}{trail}", parts.join("/"))
 }
 
+/// The text before the first ATX heading, outside code fences.
+fn before_heading(content: &str) -> String {
+    let mut fenced = false;
+    let mut lines = Vec::new();
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+        } else if !fenced && trimmed.starts_with('#') {
+            break;
+        }
+        lines.push(line);
+    }
+    lines.join("\n").trim_matches('\n').to_owned()
+}
+
 /// Drops the first level-one heading when `strip_title`, and lowers every
 /// ATX heading by `shift` levels, outside code fences.
 fn headings(content: &str, strip_title: bool, shift: usize) -> String {
@@ -1187,7 +1227,7 @@ fn passthrough(page: &Page, site: &Site) -> Result<String> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{Forge, LinkStyle, RouteBase, Site, first_heading, headings};
+    use super::{Forge, LinkStyle, RouteBase, Site, before_heading, first_heading, headings};
     use crate::docs::model::Repo;
 
     fn site(style: LinkStyle) -> Site {
@@ -1359,6 +1399,14 @@ mod tests {
             Some("Yes".to_owned())
         );
         assert_eq!(first_heading("## Not a title\n"), None);
+    }
+
+    #[test]
+    fn keeps_the_lead_before_the_first_heading() {
+        assert_eq!(
+            before_heading("Intro.\n\n```\n# code\n```\n\n## Part\n\nMore.\n"),
+            "Intro.\n\n```\n# code\n```"
+        );
     }
 
     #[test]

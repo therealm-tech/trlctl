@@ -94,6 +94,8 @@ fn renders_a_page_for_every_place_with_the_markdown_preset() {
         "envs/prod/index.md",
         "clusters/mgmt-1/index.md",
         "docs/adding-an-app.md",
+        "guide.md",
+        "clusters/mgmt-1/BOOTSTRAP.md",
         WHOAMI_PROD,
     ] {
         assert!(
@@ -104,25 +106,38 @@ fn renders_a_page_for_every_place_with_the_markdown_preset() {
     let index = site.read("index.md");
     assert!(index.starts_with("# Platform GitOps repository\n"));
     assert!(index.contains("[whoami](catalog/apps/whoami/index.md)"));
+    assert!(index.contains("[Bootstrap mgmt-1](clusters/mgmt-1/BOOTSTRAP.md)"));
+    assert!(index.contains("[Repository guide](guide.md)"));
+    assert!(index.contains("| nonprod-1 (dev, staging) · prod-eu-1 (prod) |"));
     assert!(index.contains("```mermaid"));
     assert!(
         site.read("clusters/mgmt-1/index.md")
-            .contains("## Bootstrap")
+            .contains("| Bootstrap | [")
     );
 }
 
 #[test]
-fn stacks_the_readmes_and_rewrites_their_links_for_the_instance_page() {
+fn shows_the_levels_settings_and_manifests_of_an_instance() {
     let site = Site::new();
     site.render(markdown(), LinkStyle::Files).unwrap();
     let page = site.read(WHOAMI_PROD);
-    assert!(page.contains("## Catalogue\n"));
-    assert!(page.contains("## This instance\n"));
-    assert!(page.contains(
-        "[troubleshooting](../../../../../../../catalog/apps/whoami/docs/troubleshooting.md)"
-    ));
-    assert!(page.contains("| `/namespace` | `apps/whoami/app.yaml` |"));
-    assert!(page.contains("## Argo CD"));
+    for part in [
+        "- **catalogue** `apps/whoami/`: `app.yaml`, `argocd.yaml`, `values.yaml`\n",
+        "  - **prod** (env) `envs/prod/apps/whoami/`: `values.yaml`\n",
+        "    - **prod-eu-1** (cluster) `clusters/prod-eu-1/apps/whoami/`: nothing set\n",
+        "| Kind | File |\n| --- | --- |\n| — | `horizontal-pod-autoscaler.yaml` |\n|  | `pod-disruption-budget.yaml` |\n",
+        "## Notes\n\n### default\n",
+    ] {
+        assert!(page.contains(part), "{part} missing from {page}");
+    }
+    assert!(!page.contains("## Argo CD"));
+    let staging = site.read("clusters/nonprod-1/envs/staging/apps/whoami/default/index.md");
+    assert!(
+        staging.contains(
+            "| Namespace | `whoami-staging` | ~~`whoami`~~ catalogue `app.yaml` → staging `app.yaml` |"
+        ),
+        "{staging}"
+    );
 }
 
 #[test]
@@ -139,10 +154,6 @@ fn copies_the_referenced_assets_and_links_them() {
     site.render(markdown(), LinkStyle::Files).unwrap();
     assert_eq!(site.read("catalog/apps/whoami/docs/img/flow.png"), "png");
     assert!(
-        site.read(WHOAMI_PROD)
-            .contains("![flow](../../../../../../../catalog/apps/whoami/docs/img/flow.png)")
-    );
-    assert!(
         site.read("catalog/apps/whoami/index.md")
             .contains("![flow](docs/img/flow.png)")
     );
@@ -154,9 +165,9 @@ fn writes_starlight_frontmatter_and_route_links() {
     site.render(Templates::Preset(Preset::Starlight), LinkStyle::Routes)
         .unwrap();
     let page = site.read(WHOAMI_PROD);
-    assert!(page.starts_with(
-        "---\ntitle: \"prod-eu-1/prod/whoami/default\"\nsidebar:\n  label: \"whoami\"\n---\n"
-    ));
+    assert!(
+        page.starts_with("---\ntitle: \"whoami\"\nsidebar:\n  label: \"prod-eu-1 · prod\"\n---\n")
+    );
     for (path, label) in [
         ("index.md", "Overview"),
         ("catalog/apps/whoami/index.md", "whoami"),
@@ -167,7 +178,7 @@ fn writes_starlight_frontmatter_and_route_links() {
         assert!(site.read(path).contains(&frontmatter), "{path}");
     }
     assert!(!page.contains("\n# "));
-    assert!(page.contains("[prod-eu-1](../../../../../)"));
+    assert!(page.contains("<a href=\"../../../../../\">prod-eu-1</a>"));
     let doc = site.read("catalog/apps/whoami/docs/troubleshooting.md");
     assert!(doc.starts_with("---\ntitle: \"Troubleshooting whoami\"\n---\n"));
     assert!(!doc.contains("# Troubleshooting whoami"));
@@ -184,7 +195,7 @@ fn labels_a_named_instance_with_its_app_and_name() {
         .unwrap();
     assert!(
         site.read("clusters/prod-eu-1/envs/prod/apps/team-quotas/blue/index.md")
-            .contains("\n  label: \"team-quotas/blue\"\n")
+            .contains("\n  label: \"prod-eu-1 · prod · blue\"\n")
     );
 }
 
@@ -210,8 +221,11 @@ fn writes_absolute_route_links_under_a_route_base() {
         .assert()
         .success();
     let page = site.read(WHOAMI_PROD);
-    assert!(page.contains("[prod-eu-1](/layout/clusters/prod-eu-1/)"));
-    assert!(page.contains("[troubleshooting](/layout/catalog/apps/whoami/docs/troubleshooting/)"));
+    assert!(page.contains("<a href=\"/layout/clusters/prod-eu-1/\">prod-eu-1</a>"));
+    assert!(
+        site.read("catalog/apps/whoami/index.md")
+            .contains("[troubleshooting](/layout/catalog/apps/whoami/docs/troubleshooting/)")
+    );
     let doc = site.read("catalog/apps/whoami/docs/troubleshooting.md");
     assert!(doc.contains("[whoami](/layout/catalog/apps/whoami/)"));
     assert!(doc.contains("![flow](img/flow.png)"));
@@ -577,7 +591,7 @@ fn shows_the_only_instance_of_an_app_on_the_app_page() {
         site.root.join("docs/adding-an-app.md"),
         format!(
             "# Adding an app\n\nSee [the instance](../{ARGOCD_DIR}/default/README.md) \
-             and [the cluster](../{ARGOCD_DIR}/README.md#notes).\n"
+             and [the cluster](../clusters/mgmt-1/apps/argocd/README.md#notes).\n"
         ),
     )
     .unwrap();
@@ -621,6 +635,7 @@ fn gives_a_lone_env_a_page_only_when_it_is_documented() {
     only_mgmt(&site);
     let written = site.render(starlight(), LinkStyle::Routes).unwrap();
     assert!(!written.contains(&PathBuf::from("envs/prod/index.md")));
+    assert!(!site.read("clusters/mgmt-1/index.md").contains("Env page"));
     fs::write(site.root.join("envs/prod/README.md"), "# Production\n").unwrap();
     let written = site
         .render_into(&site.out(), starlight(), LinkStyle::Routes, true)
@@ -647,4 +662,49 @@ fn renders_the_bootstrap_and_the_root_readme_on_pages_of_their_own() {
         doc.contains("[the bootstrap](/layout/clusters/mgmt-1/bootstrap/)"),
         "{doc}"
     );
+}
+
+#[test]
+fn shows_an_app_with_one_instance_on_its_page() {
+    let site = routed();
+    repository(&site, "https://github.com/org/gitops.git");
+    site.render(starlight(), LinkStyle::Routes).unwrap();
+    let page = site.read("catalog/apps/argocd/index.md");
+    for part in [
+        "<span class=\"tl-chip tl-lv-instance\">10.11.6</span>",
+        "## Configuration\n",
+        "<div class=\"tl-tree\">\n<div class=\"tl-level tl-lv-catalogue\">",
+        "<a class=\"tl-dir\" href=\"https://github.com/org/gitops/tree/main/clusters/mgmt-1/apps/argocd\">clusters/mgmt-1/apps/argocd/</a>",
+        "## Settings\n",
+        "<a href=\"https://github.com/org/gitops/blob/main/clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml\">app.yaml</a>",
+    ] {
+        assert!(page.contains(part), "{part} missing from {page}");
+    }
+    assert!(
+        !page.contains("\n\n</div>"),
+        "a blank line ends the HTML: {page}"
+    );
+}
+
+#[test]
+fn lists_the_instances_of_an_app_that_has_several() {
+    let site = routed();
+    site.render(starlight(), LinkStyle::Routes).unwrap();
+    let page = site.read("catalog/apps/whoami/index.md");
+    for part in [
+        "## 3 instances on 2 clusters\n",
+        "<a href=\"/layout/clusters/nonprod-1/envs/staging/apps/whoami/default/\">nonprod-1 · staging</a>",
+        "<a class=\"tl-chip tl-lv-env\" title=\"envs/staging/apps/whoami/app.yaml\">app</a>",
+        "## Catalogue\n",
+    ] {
+        assert!(page.contains(part), "{part} missing from {page}");
+    }
+    assert!(!page.contains("## Settings"));
+    let index = site.read("index.md");
+    assert!(index.contains(
+        "<span class=\"tl-where\">nonprod-1 <span class=\"tl-muted\">dev, staging</span></span>"
+    ));
+    assert!(index.contains("<a href=\"/layout/guide/\">Repository guide</a>"));
+    let cluster = site.read("clusters/nonprod-1/index.md");
+    assert!(cluster.contains("## staging\n\n[Env page](/layout/envs/staging/)"));
 }
