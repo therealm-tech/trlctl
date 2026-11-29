@@ -44,9 +44,7 @@ jobs:
     name: build
     needs:
       - version
-    # self-repository: actionlint 1.7.12 rejects GitHub's `$/` syntax. Switch to
-    # `$/.github/workflows/build.yaml` once actionlint accepts it.
-    uses: ./.github/workflows/build.yaml # zizmor: ignore[self-repository]
+    uses: $/.github/workflows/build.yaml
     with:
       version: ${{ needs.version.outputs.version }}
 

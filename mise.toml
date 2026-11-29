@@ -3,8 +3,6 @@ min_version = "2026.11.10"
 [tools]
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.2"
 "cargo:cargo-edit" = "0.13.14"
-# Builds the actionlint hook.
-go = "1.27.4"
 # Builds the documentation site.
 node = "26.13.1"
 pre-commit = "4.7.0"
