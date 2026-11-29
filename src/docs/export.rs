@@ -12,6 +12,7 @@ use super::model::{
     Catalog, CatalogApp, Cluster, DependencyGraph, Edge, Env, Export, Instance, Level,
     LevelDocumentation, LevelFile, Platform, Repo, Repos, Resolved, SCHEMA_VERSION, Source,
 };
+use crate::SPEC_VERSION;
 use crate::urls::without_credentials;
 use crate::validate::config::{ConfigLevel, Loaded, load, resolve};
 use crate::validate::dependencies::{self, Entry};
@@ -20,9 +21,6 @@ use crate::validate::{
     Finding, Findings, LevelFiles, entries, is_dir, is_file, level_files, relative, subdirectories,
     validate,
 };
-
-/// The version of the layout specification the model follows.
-pub const SPEC_VERSION: &str = "1.0";
 
 /// The layout breaks the specification, so it has no model.
 #[derive(Debug)]
