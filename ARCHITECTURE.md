@@ -103,9 +103,9 @@ they test.
   references through a relative Markdown link, image or HTML `src`.
 - **[`src/docs/site.rs`](src/docs/site.rs)** — `docs site`: it writes the
   Starlight project committed under [`src/docs/site/`](src/docs/site/),
-  embedded in the binary, with the layout roots relative to the new
-  directory in its `render` script and the title, URL and base in
-  `trlctl-site.json`.
+  embedded in the binary, and its `trlctl-site.json`: the title, URL and base,
+  and the layout roots relative to the site, which `docs render --site` and
+  `docs serve` read back.
 - **[`src/docs/render.rs`](src/docs/render.rs)** — `docs render`: it plans a
   page per place and per `docs/` document, renders each with the template of
   its kind through MiniJinja, rewrites the relative links of the documents it
@@ -310,6 +310,17 @@ files of a directory that was not empty. `SIGINT` and `SIGTERM` let the
 render under way finish, then exit with `0`. The watcher ignores the output
 directory, which may sit inside a layout root, so a render never triggers
 another.
+
+**`docs serve` around `astro dev`, not instead of it.** `serve` renders the
+site's pages, starts the site's own `astro dev` as a child, and runs the
+watch of `render --watch` until a stop signal or the child's exit; on a
+signal it sends the child `SIGTERM`, then kills it after five seconds. The
+watch leaves out the whole site directory, not only the rendered pages:
+Astro writes there continually, and the site often sits inside a layout
+root, so a render would otherwise trigger the next. Astro 7 detaches
+`astro dev` when it detects an AI agent, which would end the watch at once:
+`serve` sets `ASTRO_DEV_BACKGROUND=0`, which turns that detection off without
+marking the process as the detached server.
 
 **A site project embedded, not generated.** `docs site` writes a project
 committed in this repository, lockfile included, rather than one assembled at

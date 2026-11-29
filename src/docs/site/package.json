@@ -3,8 +3,9 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"render": "trlctl docs render --preset starlight --route-base /layout/ --catalog __CATALOG__ --platform __PLATFORM__ --out src/content/docs/layout --clean",
+		"render": "trlctl docs render --site .",
 		"dev": "npm run render && astro dev",
+		"serve": "trlctl docs serve .",
 		"build": "npm run render && astro build",
 		"preview": "astro preview"
 	},

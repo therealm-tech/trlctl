@@ -20,14 +20,20 @@ const DEBOUNCE: Duration = Duration::from_millis(300);
 /// How often the loop checks for a stop signal while nothing changes.
 const POLL: Duration = Duration::from_millis(200);
 
-/// Calls `render` each time a file under `paths` changes, outside `out`,
-/// until `SIGINT` or `SIGTERM` arrives.
+/// Calls `render` each time a file under `paths` changes, outside the
+/// `ignored` directories, until `SIGINT` or `SIGTERM` arrives, or until
+/// `alive` answers `false`.
 ///
 /// # Errors
 ///
 /// When the signal handlers or the file watcher cannot be set up, or when
 /// `render` fails; `render` reports what it can recover from itself.
-pub fn watch(paths: &[&Path], out: &Path, mut render: impl FnMut() -> Result<()>) -> Result<()> {
+pub fn watch(
+    paths: &[&Path],
+    ignored: &[&Path],
+    mut render: impl FnMut() -> Result<()>,
+    mut alive: impl FnMut() -> bool,
+) -> Result<()> {
     for signal in [SIGINT, SIGTERM] {
         signal_hook::flag::register(signal, &STOP).context("cannot handle stop signals")?;
     }
@@ -46,14 +52,15 @@ pub fn watch(paths: &[&Path], out: &Path, mut render: impl FnMut() -> Result<()>
         debug!(path = %path.display(), "watching");
         watched.push(path);
     }
-    let out = canonical(out);
-    while !STOP.load(Ordering::SeqCst) {
+    let ignored: Vec<PathBuf> = ignored.iter().map(|path| canonical(path)).collect();
+    while !STOP.load(Ordering::SeqCst) && alive() {
         match rx.recv_timeout(POLL) {
             Ok(Ok(events)) => {
-                if events
-                    .iter()
-                    .any(|event| !canonical(&event.path).starts_with(&out))
-                {
+                let relevant = |path: &Path| {
+                    let path = canonical(path);
+                    !ignored.iter().any(|dir| path.starts_with(dir))
+                };
+                if events.iter().any(|event| relevant(&event.path)) {
                     render()?;
                 }
             }
@@ -62,7 +69,7 @@ pub fn watch(paths: &[&Path], out: &Path, mut render: impl FnMut() -> Result<()>
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-    debug!("stop signal received");
+    debug!("watch stopped");
     Ok(())
 }
 

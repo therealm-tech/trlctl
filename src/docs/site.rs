@@ -2,13 +2,12 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir};
 
 /// The files of the site, by path, as committed under `src/docs/site/`.
-/// `package.json` names the layout roots with placeholders.
 const FILES: [(&str, &str); 10] = [
     ("package.json", include_str!("site/package.json")),
     ("package-lock.json", include_str!("site/package-lock.json")),
@@ -45,6 +44,14 @@ pub struct Options<'a> {
     pub platform: &'a Path,
 }
 
+/// The file a site keeps its settings in, which `docs render --site` and
+/// `docs serve` read.
+pub const SETTINGS: &str = "trlctl-site.json";
+
+/// Where the rendered pages go in a site, and the route they are served at.
+pub const LAYOUT_DIR: &str = "src/content/docs/layout";
+pub const LAYOUT_ROUTE: &str = "/layout/";
+
 #[derive(Serialize)]
 struct Settings<'a> {
     title: &'a str,
@@ -52,6 +59,52 @@ struct Settings<'a> {
     site: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     base: Option<String>,
+    catalog: String,
+    platform: String,
+}
+
+/// The layout roots of a site, as its settings name them.
+#[derive(Debug, Deserialize)]
+struct Roots {
+    catalog: PathBuf,
+    platform: PathBuf,
+}
+
+/// What rendering a site's pages needs, read from its settings.
+#[derive(Debug)]
+pub struct Site {
+    pub catalog: PathBuf,
+    pub platform: PathBuf,
+    /// The directory the pages are rendered into.
+    pub out: PathBuf,
+}
+
+/// Reads the settings of the site in `dir`.
+///
+/// # Errors
+///
+/// When `dir` holds no `trlctl-site.json`, or one without `catalog` and
+/// `platform`.
+pub fn load(dir: &Path) -> Result<Site> {
+    let path = dir.join(SETTINGS);
+    let text = fs::read_to_string(&path).with_context(|| {
+        format!(
+            "cannot read {}: is {} a site `trlctl docs site` created?",
+            path.display(),
+            dir.display()
+        )
+    })?;
+    let roots: Roots = serde_json::from_str(&text).with_context(|| {
+        format!(
+            "{} must name the layout's `catalog` and `platform`",
+            path.display()
+        )
+    })?;
+    Ok(Site {
+        catalog: dir.join(roots.catalog),
+        platform: dir.join(roots.platform),
+        out: dir.join(LAYOUT_DIR),
+    })
 }
 
 /// Creates a Starlight site in `options.dir` that renders the layout with
@@ -79,27 +132,23 @@ pub fn scaffold(options: &Options) -> Result<Vec<PathBuf>> {
         })
         .transpose()?;
     let dir = absolute(options.dir)?;
-    let catalog = argument(&relative_to(&dir, &absolute(options.catalog)?));
-    let platform = argument(&relative_to(&dir, &absolute(options.platform)?));
+    let root = |path: &Path| -> Result<String> {
+        Ok(relative_to(&dir, &absolute(path)?)
+            .to_string_lossy()
+            .replace('\\', "/"))
+    };
     let settings = serde_json::to_string_pretty(&Settings {
         title: options.title,
         site: options.site,
         base,
+        catalog: root(options.catalog)?,
+        platform: root(options.platform)?,
     })? + "\n";
     let mut written = Vec::new();
-    let generated = [("trlctl-site.json", settings)];
+    let generated = [(SETTINGS, settings)];
     for (path, content) in FILES
         .iter()
-        .map(|(path, content)| {
-            let content = if *path == "package.json" {
-                content
-                    .replace("__CATALOG__", &catalog)
-                    .replace("__PLATFORM__", &platform)
-            } else {
-                (*content).to_owned()
-            };
-            (*path, content)
-        })
+        .map(|(path, content)| (*path, (*content).to_owned()))
         .chain(generated)
     {
         let target = options.dir.join(path);
@@ -149,24 +198,11 @@ fn relative_to(from: &Path, to: &Path) -> PathBuf {
     relative
 }
 
-/// A path as one shell word of an npm script, inside a JSON string.
-fn argument(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
-    if text
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c))
-    {
-        text
-    } else {
-        format!("\\\"{}\\\"", text.replace('"', ""))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{argument, relative_to};
+    use super::relative_to;
 
     #[test]
     fn relates_the_layout_roots_to_the_site() {
@@ -181,15 +217,6 @@ mod tests {
         assert_eq!(
             relative_to(Path::new("/r"), Path::new("/r")),
             PathBuf::from(".")
-        );
-    }
-
-    #[test]
-    fn quotes_a_path_the_shell_would_split() {
-        assert_eq!(argument(Path::new("../catalog")), "../catalog");
-        assert_eq!(
-            argument(Path::new("../my catalog")),
-            "\\\"../my catalog\\\""
         );
     }
 }

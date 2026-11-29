@@ -12,13 +12,12 @@ It needs [Node.js](https://nodejs.org) 22.23 or later, and `trlctl` on the
 
 ```sh
 npm ci
-npm run dev
+npm run serve
 ```
 
-`npm run dev` renders the layout, then serves the site with live reload. In
-another terminal, `trlctl docs render --watch` with the arguments of the
-`render` script in `package.json` keeps the pages current as the layout
-changes.
+`npm run serve` runs `trlctl docs serve`: it renders the layout, serves the
+site with live reload, and renders the layout again on every change to it,
+until Ctrl-C. `npm run dev` renders the layout once, then serves the site.
 
 ```sh
 npm run build
@@ -29,9 +28,10 @@ failing on a broken internal link.
 
 ## Configure it
 
-`trlctl-site.json` holds the site's title, and its public URL (`site`) and
-base path (`base`) once it is served somewhere. The `render` script in
-`package.json` names the layout roots, relative to this directory.
+`trlctl-site.json` holds the site's title, the layout roots (`catalog` and
+`platform`, relative to this directory), and its public URL (`site`) and base
+path (`base`) once it is served somewhere. `trlctl docs render --site .`,
+which `npm run render` runs, and `trlctl docs serve` read it.
 
 Your own pages go in `src/content/docs/`, next to `index.md`; link pages by
 their root-absolute route, such as `/layout/envs/dev/`.
