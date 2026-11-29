@@ -253,7 +253,14 @@ fn check_dependency_types(entries: &Mapping, file: &str, out: &mut Findings) {
 /// The effective configuration of `levels`, from least to most specific
 /// (layout specification §10.2).
 pub(crate) fn effective<'a>(levels: impl IntoIterator<Item = &'a ConfigLevel>) -> Mapping {
-    resolve(levels.into_iter().map(|level| ("", level))).0
+    let mut effective = Mapping::new();
+    for level in levels {
+        match level {
+            ConfigLevel::Discard => effective.clear(),
+            ConfigLevel::Override(fields) => merge(&mut effective, fields, "", &mut ()),
+        }
+    }
+    effective
 }
 
 /// The file each value of an effective configuration comes from, keyed by
@@ -261,43 +268,128 @@ pub(crate) fn effective<'a>(levels: impl IntoIterator<Item = &'a ConfigLevel>) -
 /// empty mapping.
 pub(crate) type Provenance = BTreeMap<String, String>;
 
-/// The effective configuration of `levels`, each given with its file, from
-/// least to most specific, and the provenance of its values.
-pub(crate) fn resolve<'a>(
-    levels: impl IntoIterator<Item = (&'a str, &'a ConfigLevel)>,
-) -> (Mapping, Provenance) {
+/// A level file setting a leaf.
+#[derive(Debug)]
+pub(crate) struct Step<L> {
+    pub file: String,
+    pub level: L,
+    pub value: Value,
+}
+
+/// The files that set each leaf since its key was last removed, least
+/// specific first, keyed like [`Provenance`]: the last one sets the
+/// effective value.
+pub(crate) type History<L> = BTreeMap<String, Vec<Step<L>>>;
+
+pub(crate) struct Resolution<L> {
+    pub effective: Mapping,
+    pub history: History<L>,
+}
+
+impl<L> Resolution<L> {
+    pub(crate) fn provenance(&self) -> Provenance {
+        self.history
+            .iter()
+            .filter_map(|(pointer, steps)| Some((pointer.clone(), steps.last()?.file.clone())))
+            .collect()
+    }
+}
+
+/// The effective configuration of `levels`, each given with its file and
+/// its level, from least to most specific, and the history of its values.
+pub(crate) fn resolve<'f, 'c, L: Copy>(
+    levels: impl IntoIterator<Item = (&'f str, L, &'c ConfigLevel)>,
+) -> Resolution<L> {
     let mut effective = Mapping::new();
-    let mut provenance = Provenance::new();
-    for (file, level) in levels {
-        match level {
+    let mut history = History::new();
+    for (file, level, config) in levels {
+        match config {
             ConfigLevel::Discard => {
                 effective.clear();
-                provenance.clear();
+                history.clear();
             }
             ConfigLevel::Override(fields) => {
-                merge(&mut effective, fields, "", file, &mut provenance);
+                let mut recorder = Recorder {
+                    history: &mut history,
+                    file,
+                    level,
+                };
+                merge(&mut effective, fields, "", &mut recorder);
             }
         }
     }
-    (effective, provenance)
+    Resolution { effective, history }
+}
+
+/// What a merge reports about the leaves it sets and removes.
+trait Track {
+    /// `pointer` and everything below it are no longer set.
+    fn forget(&mut self, pointer: &str);
+    /// Everything below `pointer` is no longer set.
+    fn forget_below(&mut self, pointer: &str);
+    /// The leaf at `pointer` is set to `value`.
+    fn set(&mut self, pointer: &str, value: &Value);
+}
+
+/// Tracks nothing, for a merge that only needs the effective configuration.
+impl Track for () {
+    fn forget(&mut self, _: &str) {}
+    fn forget_below(&mut self, _: &str) {}
+    fn set(&mut self, _: &str, _: &Value) {}
+}
+
+struct Recorder<'h, 'f, L> {
+    history: &'h mut History<L>,
+    file: &'f str,
+    level: L,
+}
+
+impl<L: Copy> Track for Recorder<'_, '_, L> {
+    fn forget(&mut self, pointer: &str) {
+        self.history.remove(pointer);
+        self.forget_below(pointer);
+    }
+
+    fn forget_below(&mut self, pointer: &str) {
+        let below = format!("{pointer}/");
+        self.history.retain(|key, _| !key.starts_with(&below));
+    }
+
+    fn set(&mut self, pointer: &str, value: &Value) {
+        self.history
+            .entry(pointer.to_owned())
+            .or_default()
+            .push(Step {
+                file: self.file.to_owned(),
+                level: self.level,
+                value: value.clone(),
+            });
+    }
 }
 
 /// Overrides `base` with `over`: mappings combine key by key, a null value
 /// removes the key, and anything else replaces.
-fn merge(base: &mut Mapping, over: &Mapping, prefix: &str, file: &str, origin: &mut Provenance) {
+fn merge(base: &mut Mapping, over: &Mapping, prefix: &str, track: &mut impl Track) {
     for (key, value) in over {
         let pointer = format!("{prefix}/{}", pointer_token(key));
         if value.is_null() {
             base.remove(key);
-            forget(origin, &pointer);
+            track.forget(&pointer);
             continue;
         }
-        if let (Some(Value::Mapping(below)), Value::Mapping(above)) = (base.get_mut(key), value) {
-            merge(below, above, &pointer, file, origin);
+        // An empty mapping is a leaf: what replaces it is set, not merged.
+        if let (Some(Value::Mapping(below)), Value::Mapping(above)) = (base.get_mut(key), value)
+            && !below.is_empty()
+        {
+            merge(below, above, &pointer, track);
         } else {
             let value = without_nulls(value);
-            forget(origin, &pointer);
-            record(&value, &pointer, file, origin);
+            if is_leaf(&value) {
+                track.forget_below(&pointer);
+            } else {
+                track.forget(&pointer);
+            }
+            record(&value, &pointer, track);
             base.insert(key.clone(), value);
         }
     }
@@ -307,26 +399,18 @@ fn pointer_token(key: &Value) -> String {
     display(key).replace('~', "~0").replace('/', "~1")
 }
 
-fn forget(origin: &mut Provenance, pointer: &str) {
-    let below = format!("{pointer}/");
-    origin.retain(|key, _| key != pointer && !key.starts_with(&below));
+fn is_leaf(value: &Value) -> bool {
+    !matches!(value, Value::Mapping(mapping) if !mapping.is_empty())
 }
 
-fn record(value: &Value, pointer: &str, file: &str, origin: &mut Provenance) {
+fn record(value: &Value, pointer: &str, track: &mut impl Track) {
     match value {
         Value::Mapping(mapping) if !mapping.is_empty() => {
             for (key, value) in mapping {
-                record(
-                    value,
-                    &format!("{pointer}/{}", pointer_token(key)),
-                    file,
-                    origin,
-                );
+                record(value, &format!("{pointer}/{}", pointer_token(key)), track);
             }
         }
-        _ => {
-            origin.insert(pointer.to_owned(), file.to_owned());
-        }
+        _ => track.set(pointer, value),
     }
 }
 
@@ -455,10 +539,10 @@ pub(super) fn kind(value: &Value) -> &'static str {
 mod tests {
     use serde_yaml_ng::{Mapping, Value};
 
-    use super::{ConfigLevel, Provenance, effective, resolve};
+    use super::{ConfigLevel, Provenance, Resolution, effective, resolve};
 
     fn merge(base: &mut Mapping, over: &Mapping) {
-        super::merge(base, over, "", "", &mut Provenance::new());
+        super::merge(base, over, "", &mut ());
     }
 
     fn mapping(yaml: &str) -> Mapping {
@@ -565,13 +649,48 @@ mod tests {
         assert!(!base.contains_key(Value::from("chart")));
     }
 
+    /// Resolves `levels`, each named by its file, which also stands for its
+    /// level, after checking that every history ends on its effective value.
+    fn resolution<'a>(levels: &[(&'a str, &ConfigLevel)]) -> Resolution<&'a str> {
+        let resolution = resolve(levels.iter().map(|&(file, level)| (file, file, level)));
+        let effective = serde_json::to_value(Value::Mapping(resolution.effective.clone())).unwrap();
+        for (pointer, steps) in &resolution.history {
+            let last = steps.last().expect("a history is never empty");
+            assert_eq!(last.level, last.file.as_str());
+            assert_eq!(
+                effective.pointer(pointer),
+                Some(&serde_json::to_value(&last.value).unwrap()),
+                "{pointer} does not end on its effective value"
+            );
+        }
+        resolution
+    }
+
+    fn chain<'a>(resolution: &'a Resolution<&str>, pointer: &str) -> Vec<(&'a str, Value)> {
+        resolution.history[pointer]
+            .iter()
+            .map(|step| (step.file.as_str(), step.value.clone()))
+            .collect()
+    }
+
+    fn steps<'a>(steps: &[(&'a str, &str)]) -> Vec<(&'a str, Value)> {
+        steps
+            .iter()
+            .map(|&(file, yaml)| (file, serde_yaml_ng::from_str(yaml).unwrap()))
+            .collect()
+    }
+
+    fn pointers<'a>(resolution: &'a Resolution<&str>) -> Vec<&'a str> {
+        resolution.history.keys().map(String::as_str).collect()
+    }
+
     #[test]
     fn records_the_file_of_each_leaf() {
         let (catalogue, env) = (
             level("namespace: x\nmanagedNamespaceMetadata: {labels: {a.b/c: '1', d: '2'}}"),
             level("managedNamespaceMetadata: {labels: {d: '3'}}\nsyncOptions: [A]"),
         );
-        let (_, provenance) = resolve([("cat", &catalogue), ("env", &env)]);
+        let provenance = resolution(&[("cat", &catalogue), ("env", &env)]).provenance();
         let expected: Provenance = [
             ("/managedNamespaceMetadata/labels/a.b~1c", "cat"),
             ("/managedNamespaceMetadata/labels/d", "env"),
@@ -591,21 +710,194 @@ mod tests {
             level("labels: {a: null}"),
             ConfigLevel::Discard,
         );
-        let (_, provenance) = resolve([("cat", &catalogue), ("env", &env)]);
+        let provenance = resolution(&[("cat", &catalogue), ("env", &env)]).provenance();
         assert_eq!(
             provenance.keys().collect::<Vec<_>>(),
             ["/labels/b", "/namespace"]
         );
-        let (effective, provenance) =
-            resolve([("cat", &catalogue), ("env", &env), ("inst", &instance)]);
-        assert!(effective.is_empty() && provenance.is_empty());
+        let resolution = resolution(&[("cat", &catalogue), ("env", &env), ("inst", &instance)]);
+        assert!(resolution.effective.is_empty() && resolution.provenance().is_empty());
     }
 
     #[test]
     fn a_replaced_mapping_takes_the_provenance_of_its_new_leaves() {
         let (catalogue, env) = (level("labels: {a: '1'}"), level("labels: x"));
-        let (_, provenance) = resolve([("cat", &catalogue), ("env", &env)]);
+        let provenance = resolution(&[("cat", &catalogue), ("env", &env)]).provenance();
         assert_eq!(provenance.get("/labels").map(String::as_str), Some("env"));
         assert!(!provenance.contains_key("/labels/a"));
+    }
+
+    #[test]
+    fn chains_the_files_that_set_a_leaf() {
+        let (catalogue, env, cluster, instance) = (
+            level("revision: 7.4.0\nnamespace: x"),
+            level("revision: 7.5.0"),
+            level("namespace: y"),
+            level("revision: 7.5.0"),
+        );
+        let resolution = resolution(&[
+            ("cat", &catalogue),
+            ("env", &env),
+            ("cluster", &cluster),
+            ("inst", &instance),
+        ]);
+        assert_eq!(
+            chain(&resolution, "/revision"),
+            steps(&[("cat", "7.4.0"), ("env", "7.5.0"), ("inst", "7.5.0")])
+        );
+        assert_eq!(
+            chain(&resolution, "/namespace"),
+            steps(&[("cat", "x"), ("cluster", "y")])
+        );
+    }
+
+    #[test]
+    fn chains_nested_leaves_separately() {
+        let (catalogue, env) = (level("labels: {a: '1', b: '2'}"), level("labels: {b: '3'}"));
+        let resolution = resolution(&[("cat", &catalogue), ("env", &env)]);
+        assert_eq!(pointers(&resolution), ["/labels/a", "/labels/b"]);
+        assert_eq!(chain(&resolution, "/labels/a"), steps(&[("cat", "'1'")]));
+        assert_eq!(
+            chain(&resolution, "/labels/b"),
+            steps(&[("cat", "'2'"), ("env", "'3'")])
+        );
+    }
+
+    #[test]
+    fn a_discarding_level_starts_every_chain_over() {
+        let (catalogue, env, instance) = (
+            level("revision: v1\nnamespace: x"),
+            ConfigLevel::Discard,
+            level("revision: v2"),
+        );
+        let resolution = resolution(&[("cat", &catalogue), ("env", &env), ("inst", &instance)]);
+        assert_eq!(pointers(&resolution), ["/revision"]);
+        assert_eq!(chain(&resolution, "/revision"), steps(&[("inst", "v2")]));
+    }
+
+    #[test]
+    fn a_null_starts_the_chain_of_what_it_removes_over() {
+        let (catalogue, env, cluster, instance) = (
+            level("revision: v1\nlabels: {a: '1', b: '2'}"),
+            level("revision: null\nlabels: null"),
+            level("revision: v2\nlabels: {b: '3'}"),
+            level("revision: v3"),
+        );
+        let removed = resolution(&[("cat", &catalogue), ("env", &env)]);
+        assert!(removed.history.is_empty());
+        let resolution = resolution(&[
+            ("cat", &catalogue),
+            ("env", &env),
+            ("cluster", &cluster),
+            ("inst", &instance),
+        ]);
+        assert_eq!(pointers(&resolution), ["/labels/b", "/revision"]);
+        assert_eq!(
+            chain(&resolution, "/revision"),
+            steps(&[("cluster", "v2"), ("inst", "v3")])
+        );
+        assert_eq!(
+            chain(&resolution, "/labels/b"),
+            steps(&[("cluster", "'3'")])
+        );
+    }
+
+    #[test]
+    fn a_nested_null_starts_only_its_own_chain_over() {
+        let (catalogue, env, instance) = (
+            level("labels: {a: '1', b: '2'}"),
+            level("labels: {a: null, b: '3'}"),
+            level("labels: {a: '4'}"),
+        );
+        let resolution = resolution(&[("cat", &catalogue), ("env", &env), ("inst", &instance)]);
+        assert_eq!(chain(&resolution, "/labels/a"), steps(&[("inst", "'4'")]));
+        assert_eq!(
+            chain(&resolution, "/labels/b"),
+            steps(&[("cat", "'2'"), ("env", "'3'")])
+        );
+    }
+
+    #[test]
+    fn a_mapping_replacing_a_leaf_starts_chains_below_it() {
+        for leaf in ["x", "[A, B]"] {
+            let (catalogue, env, instance) = (
+                level(&format!("labels: {leaf}")),
+                level("labels: {a: '1'}"),
+                level("labels: {a: '2'}"),
+            );
+            let resolution = resolution(&[("cat", &catalogue), ("env", &env), ("inst", &instance)]);
+            assert_eq!(pointers(&resolution), ["/labels/a"]);
+            assert_eq!(
+                chain(&resolution, "/labels/a"),
+                steps(&[("env", "'1'"), ("inst", "'2'")])
+            );
+        }
+    }
+
+    #[test]
+    fn a_leaf_replacing_a_mapping_starts_its_own_chain() {
+        for leaf in ["x", "[A, B]"] {
+            let (catalogue, env, instance) = (
+                level("labels: {a: '1', b: '2'}"),
+                level(&format!("labels: {leaf}")),
+                level("labels: y"),
+            );
+            let resolution = resolution(&[("cat", &catalogue), ("env", &env), ("inst", &instance)]);
+            assert_eq!(pointers(&resolution), ["/labels"]);
+            assert_eq!(
+                chain(&resolution, "/labels"),
+                steps(&[("env", leaf), ("inst", "y")])
+            );
+        }
+    }
+
+    #[test]
+    fn a_sequence_is_one_leaf_replaced_whole() {
+        let (catalogue, env, instance) = (
+            level("syncOptions: [A, B]"),
+            level("syncOptions: x"),
+            level("syncOptions: [C, {d: e}]"),
+        );
+        let resolution = resolution(&[("cat", &catalogue), ("env", &env), ("inst", &instance)]);
+        assert_eq!(pointers(&resolution), ["/syncOptions"]);
+        assert_eq!(
+            chain(&resolution, "/syncOptions"),
+            steps(&[("cat", "[A, B]"), ("env", "x"), ("inst", "[C, {d: e}]")])
+        );
+    }
+
+    #[test]
+    fn an_empty_mapping_is_a_leaf_until_a_key_lands_in_it() {
+        let (empty, filled, scalar) = (
+            level("labels: {}"),
+            level("labels: {a: '1'}"),
+            level("labels: x"),
+        );
+        let resolution_of = |levels: &[&ConfigLevel]| {
+            let named: Vec<(&str, &ConfigLevel)> = ["cat", "env", "inst"]
+                .into_iter()
+                .zip(levels.iter().copied())
+                .collect();
+            resolution(&named)
+        };
+
+        let set_again = resolution_of(&[&empty, &empty]);
+        assert_eq!(
+            chain(&set_again, "/labels"),
+            steps(&[("cat", "{}"), ("env", "{}")])
+        );
+
+        let filled_in = resolution_of(&[&empty, &filled]);
+        assert_eq!(pointers(&filled_in), ["/labels/a"]);
+        assert_eq!(chain(&filled_in, "/labels/a"), steps(&[("env", "'1'")]));
+
+        let merged_away = resolution_of(&[&filled, &empty]);
+        assert_eq!(chain(&merged_away, "/labels/a"), steps(&[("cat", "'1'")]));
+
+        let replaced = resolution_of(&[&scalar, &empty, &scalar]);
+        assert_eq!(
+            chain(&replaced, "/labels"),
+            steps(&[("cat", "x"), ("env", "{}"), ("inst", "x")])
+        );
     }
 }

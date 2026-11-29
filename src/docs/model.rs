@@ -141,6 +141,22 @@ pub struct Resolved {
     pub effective: serde_json::Value,
     /// The level file each leaf comes from, keyed by its JSON Pointer.
     pub provenance: BTreeMap<String, String>,
+    /// The level files that set each leaf, least specific first, keyed like
+    /// `provenance`. A `null` removing the leaf, or a level discarding the
+    /// less specific ones, starts its list over: the last step sets the
+    /// effective value.
+    pub history: BTreeMap<String, Vec<HistoryStep>>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryStep {
+    /// The level file, relative to its layout root.
+    pub file: String,
+    pub level: Level,
+    /// The value this file sets.
+    pub value: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -9,12 +9,12 @@ use tracing::debug;
 
 use super::documentation::{document, place};
 use super::model::{
-    Catalog, CatalogApp, Cluster, DependencyGraph, Edge, Env, Export, Instance, Level,
+    Catalog, CatalogApp, Cluster, DependencyGraph, Edge, Env, Export, HistoryStep, Instance, Level,
     LevelDocumentation, LevelFile, Platform, Repo, Repos, Resolved, SCHEMA_VERSION, Source,
 };
 use crate::SPEC_VERSION;
 use crate::urls::without_credentials;
-use crate::validate::config::{ConfigLevel, Loaded, load, resolve};
+use crate::validate::config::{ConfigLevel, Loaded, Resolution, load, resolve};
 use crate::validate::dependencies::{self, Entry};
 use crate::validate::source::KUSTOMIZATION_FILES;
 use crate::validate::{
@@ -236,18 +236,17 @@ impl Walk<'_> {
         repos: &Repos,
     ) -> Result<Pending> {
         let file = |dir: &LevelDir, name: &str| format!("{}/{name}", dir.dir);
-        let app_files: Vec<(String, &ConfigLevel)> = dirs
+        let app_files: Vec<(String, Level, &ConfigLevel)> = dirs
             .iter()
-            .map(|d| (file(d, "app.yaml"), &d.files.app))
+            .map(|d| (file(d, "app.yaml"), d.level, &d.files.app))
             .collect();
-        let argocd_files: Vec<(String, &ConfigLevel)> = dirs
+        let argocd_files: Vec<(String, Level, &ConfigLevel)> = dirs
             .iter()
-            .map(|d| (file(d, "argocd.yaml"), &d.files.argocd))
+            .map(|d| (file(d, "argocd.yaml"), d.level, &d.files.argocd))
             .collect();
-        let (config, config_provenance) = resolve(app_files.iter().map(|(f, l)| (f.as_str(), *l)));
-        let (argocd, argocd_provenance) =
-            resolve(argocd_files.iter().map(|(f, l)| (f.as_str(), *l)));
-        let source = source(self.catalog, app, &config, repos)?;
+        let config = resolve(app_files.iter().map(|(f, v, l)| (f.as_str(), *v, *l)));
+        let argocd = resolve(argocd_files.iter().map(|(f, v, l)| (f.as_str(), *v, *l)));
+        let source = source(self.catalog, app, &config.effective, repos)?;
         let mut values_files = Vec::new();
         if source.kind.as_deref() == Some("helm") {
             for dir in dirs {
@@ -289,18 +288,15 @@ impl Walk<'_> {
         debug!(%id, "instance resolved");
         Ok(Pending {
             id,
-            entries: dependencies::entries(&config),
+            entries: dependencies::entries(&config.effective),
             model: Instance {
                 cluster: cluster.to_owned(),
                 env: env.to_owned(),
                 app: app.to_owned(),
                 instance: instance.to_owned(),
                 source,
-                config: resolved(config, config_provenance)?,
-                bindings: BTreeMap::from([(
-                    "argocd".to_owned(),
-                    resolved(argocd, argocd_provenance)?,
-                )]),
+                config: resolved(config)?,
+                bindings: BTreeMap::from([("argocd".to_owned(), resolved(argocd)?)]),
                 values_files,
                 manifests,
                 documentation,
@@ -361,10 +357,26 @@ fn env_index(
         .collect()
 }
 
-fn resolved(effective: Mapping, provenance: BTreeMap<String, String>) -> Result<Resolved> {
+fn resolved(resolution: Resolution<Level>) -> Result<Resolved> {
+    let provenance = resolution.provenance();
+    let mut history = BTreeMap::new();
+    for (pointer, steps) in resolution.history {
+        let steps = steps
+            .into_iter()
+            .map(|step| {
+                Ok(HistoryStep {
+                    file: step.file,
+                    level: step.level,
+                    value: serde_json::to_value(step.value)?,
+                })
+            })
+            .collect::<Result<_>>()?;
+        history.insert(pointer, steps);
+    }
     Ok(Resolved {
-        effective: serde_json::to_value(Value::Mapping(effective))?,
+        effective: serde_json::to_value(Value::Mapping(resolution.effective))?,
         provenance,
+        history,
     })
 }
 
