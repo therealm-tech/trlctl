@@ -501,3 +501,39 @@ fn links_repository_files_through_a_source_url() {
         "[Root](https://git.example.com/platform/gitops/src/branch/main/clusters/mgmt-1/root.yaml)"
     ));
 }
+
+#[test]
+fn gives_custom_templates_the_source_url_of_a_cluster() {
+    let site = Site::new();
+    repository(&site, "https://github.com/org/gitops.git");
+    let templates = site.dir.path().join("templates");
+    fs::create_dir(&templates).unwrap();
+    fs::write(
+        templates.join("index.md.j2"),
+        "{{ source_url('prod-eu-1', 'catalog', 'apps/') }}\n\
+         {{ source_url('mgmt-1', 'platform', 'clusters/mgmt-1/cluster.yaml') or 'no link' }}\n",
+    )
+    .unwrap();
+    site.render(Templates::Dir(templates.clone()), LinkStyle::Files)
+        .unwrap();
+    assert_eq!(
+        site.read("index.md"),
+        "https://github.com/org/gitops/tree/catalog-2026.10.0/apps\n\
+         https://github.com/org/gitops/blob/main/clusters/mgmt-1/cluster.yaml\n"
+    );
+
+    repository(&site, "https://git.example.com/org/gitops.git");
+    fs::write(
+        templates.join("index.md.j2"),
+        "{{ source_url('mgmt-1', 'platform', 'README.md') is none }}\n",
+    )
+    .unwrap();
+    site.render_into(
+        &site.out(),
+        Templates::Dir(templates),
+        LinkStyle::Files,
+        true,
+    )
+    .unwrap();
+    assert_eq!(site.read("index.md"), "True\n");
+}

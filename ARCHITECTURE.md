@@ -102,8 +102,9 @@ they test.
   under `docs/` with their content, and the other files of `docs/` a document
   references through a relative Markdown link, image or HTML `src`.
 - **[`src/docs/forge.rs`](src/docs/forge.rs)** — the forge URL of a
-  repository file: GitHub or GitLab, from the repository and revision the
-  clusters read a role at, or a `--source-url` template.
+  repository file: GitHub, GitLab, Gitea or Forgejo, from the repository and
+  revision the clusters read a role at, together or one by one, or a
+  `--source-url` template.
 - **[`src/docs/site.rs`](src/docs/site.rs)** — `docs site`: it writes the
   Starlight project committed under [`src/docs/site/`](src/docs/site/),
   embedded in the binary, and its `trlctl-site.json`: the title, URL and base,

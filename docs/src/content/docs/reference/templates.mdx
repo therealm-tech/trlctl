@@ -105,6 +105,7 @@ than printing nothing.
 | `markdown` | `{{ doc \| markdown }}` | the document's content, its relative links and images rewritten to work from the current page, and its links to repository files pointed at the forge ([links to repository files](/guides/docs-render/#links-to-repository-files)). `strip_title=true` drops its first level-one heading; `shift=2` lowers its headings by two levels. |
 | `href` | `{{ doc \| href }}` | the link from the current page to the page of a `docs/` document |
 | `link` | `{{ link("instance", id) }}` | the link from the current page to the page of an `app`, `env`, `cluster` or `instance` by name or id, or `link("index")` |
+| `source_url` | `{{ source_url(cluster, "platform", "clusters/mgmt-1/") }}` | the forge URL of a file of the repository `cluster` reads the `catalog` or `platform` role from, or of a directory when the path ends with `/` or is empty. The path is relative to that role's layout root, and the revision is the one the cluster's `cluster.yaml` declares. `none` when no forge is known for that repository, so test it before linking. With `--source-url`, its template gives the URL, whatever revision the cluster declares. An unknown cluster or role fails the render. |
 | `node_id` | `{{ id \| node_id }}` | the id with every character but letters and digits replaced by `_`, for a Mermaid node |
 | `yaml` | `{{ instance.config.effective \| yaml }}` | the value as YAML |
 | `tojson` | `{{ page.title \| tojson }}` | the value as JSON, which is also a valid YAML scalar for a frontmatter |
