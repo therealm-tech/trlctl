@@ -1,4 +1,5 @@
 mod config;
+mod dependencies;
 mod source;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +18,7 @@ use crate::urls::{
     is_chart_repository_url, is_git_url, same_repository, to_https, without_credentials,
 };
 use config::{AppLevel, Loaded, STRING_FIELDS, app_level, cluster_repos, effective, is_set, load};
+use dependencies::{Declared, Instance};
 use source::{KUSTOMIZATION_FILES, check_catalogue_source};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -335,6 +337,8 @@ struct Levels<'a> {
 fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
     let (cluster, env) = (level.cluster, level.env);
     check_instances_outside_apps(level, env_dir, out)?;
+    let mut existing: BTreeSet<Instance> = BTreeSet::new();
+    let mut declared = Vec::new();
     for (app, app_dir) in subdirectories(&env_dir.join("apps"))? {
         check_intermediate_files(level, &app, &app_dir, &format!("apps/{app}"), out)?;
         for (instance, dir) in subdirectories(&app_dir)? {
@@ -355,6 +359,7 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
                 out,
             );
             let file = relative(level.platform, &path);
+            existing.insert((app.clone(), instance.clone()));
             let own = app_file(&path, &file, out)?;
             check_instance_manifests(level.platform, &dir.join("manifests"), out)?;
             let Some(catalogue) = level.apps.get(&app) else {
@@ -366,15 +371,29 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
                 continue;
             };
             let levels = [
-                Some(catalogue),
-                level.envs.get(&(env.to_owned(), app.clone())),
-                level.cluster_apps.get(&app),
-                Some(&own),
+                Some((format!("apps/{app}/app.yaml"), catalogue)),
+                level
+                    .envs
+                    .get(&(env.to_owned(), app.clone()))
+                    .map(|l| (format!("envs/{env}/apps/{app}/app.yaml"), l)),
+                level
+                    .cluster_apps
+                    .get(&app)
+                    .map(|l| (format!("clusters/{cluster}/apps/{app}/app.yaml"), l)),
+                Some((file.clone(), &own)),
             ];
-            let config = effective(levels.into_iter().flatten());
+            let levels: Vec<(String, &AppLevel)> = levels.into_iter().flatten().collect();
+            dependencies::check_null_entries(&levels, out);
+            let config = effective(levels.iter().map(|(_, l)| *l));
             check_effective(level.catalog, &app, &config, &file, out)?;
+            declared.push(Declared {
+                instance: (app.clone(), instance.clone()),
+                entries: dependencies::entries(&config),
+                file,
+            });
         }
     }
+    dependencies::check(cluster, env, &existing, &declared, out);
     Ok(())
 }
 

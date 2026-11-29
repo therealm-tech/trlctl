@@ -137,6 +137,51 @@ fn check_field_types(app: &Mapping, file: &str, out: &mut Findings) {
             ),
         ),
     }
+    match app.get("dependencies") {
+        None | Some(Value::Null) => {}
+        Some(Value::Mapping(entries)) => check_dependency_types(entries, file, out),
+        Some(other) => out.push(
+            file,
+            "§8.1",
+            format!("`dependencies` must be a mapping, found {}", kind(other)),
+        ),
+    }
+}
+
+fn check_dependency_types(entries: &Mapping, file: &str, out: &mut Findings) {
+    for (key, value) in entries {
+        let Some(name) = key.as_str() else {
+            out.push(
+                file,
+                "§8.5",
+                format!("`dependencies` keys are app names, found {}", kind(key)),
+            );
+            continue;
+        };
+        match value {
+            Value::Null => {}
+            Value::Mapping(entry) => match entry.get("instance") {
+                None | Some(Value::Null | Value::String(_)) => {}
+                Some(other) => out.push(
+                    file,
+                    "§8.5",
+                    format!(
+                        "`dependencies.{name}.instance` must be a string, found {}",
+                        kind(other)
+                    ),
+                ),
+            },
+            other => out.push(
+                file,
+                "§8.5",
+                format!(
+                    "`dependencies.{name}` must be a mapping, found {}; \
+                     write `{name}: {{}}` to depend on every instance of `{name}`",
+                    kind(other)
+                ),
+            ),
+        }
+    }
 }
 
 /// The effective configuration of `levels`, from least to most specific

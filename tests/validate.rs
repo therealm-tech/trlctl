@@ -1060,3 +1060,111 @@ fn cli_exits_two_on_a_usage_error() {
         .assert()
         .code(2);
 }
+
+const POLICIES_DEV: &str =
+    "clusters/nonprod-1/envs/dev/apps/team-network-policies/default/app.yaml";
+const QUOTAS_DEV: &str = "clusters/nonprod-1/envs/dev/apps/team-quotas/default/app.yaml";
+
+#[test]
+fn rejects_a_dependency_on_an_app_without_an_instance_there() {
+    let example = Example::new();
+    example.remove(QUOTAS_DEV);
+    example.assert_finding(POLICIES_DEV, "§8.5", "no instance of `team-quotas`");
+}
+
+#[test]
+fn rejects_a_dependency_on_a_missing_instance() {
+    let example = Example::new();
+    example.write(
+        POLICIES_DEV,
+        "app:\n  dependencies:\n    team-quotas:\n      instance: main\n",
+    );
+    example.assert_finding(POLICIES_DEV, "§8.5", "no instance `main` of `team-quotas`");
+}
+
+#[test]
+fn keeps_dependencies_within_the_env() {
+    let example = Example::new();
+    example.write(
+        "clusters/nonprod-1/envs/staging/apps/whoami/default/app.yaml",
+        "app:\n  dependencies:\n    katib: {}\n",
+    );
+    example.assert_finding(
+        "clusters/nonprod-1/envs/staging/apps/whoami/default/app.yaml",
+        "§8.5",
+        "no instance of `katib` exists in `staging` on `nonprod-1`",
+    );
+}
+
+#[test]
+fn a_null_removes_a_dependency_of_a_less_specific_level() {
+    let example = Example::new();
+    example.remove(QUOTAS_DEV);
+    example.write(
+        "envs/dev/apps/team-network-policies/app.yaml",
+        "app:\n  dependencies:\n    team-quotas: null\n",
+    );
+    assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn warns_about_a_null_dependency_nothing_sets() {
+    let example = Example::new();
+    example.write(WHOAMI_DEV, "app:\n  dependencies:\n    katib:\n");
+    example.assert_warning(WHOAMI_DEV, Some("§8.5"), "write `katib: {}`");
+}
+
+#[test]
+fn accepts_a_dependency_on_another_instance_of_the_same_app() {
+    let example = Example::new();
+    example.write(
+        "clusters/nonprod-1/envs/dev/apps/whoami/primary/app.yaml",
+        "",
+    );
+    example.write(
+        WHOAMI_DEV,
+        "app:\n  dependencies:\n    whoami:\n      instance: primary\n",
+    );
+    assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn rejects_an_instance_depending_on_itself() {
+    let example = Example::new();
+    example.write(WHOAMI_DEV, "app:\n  dependencies:\n    whoami: {}\n");
+    example.assert_finding(WHOAMI_DEV, "§8.5", "`whoami/default` depends on itself");
+}
+
+#[test]
+fn rejects_a_dependency_cycle() {
+    let example = Example::new();
+    example.write(
+        QUOTAS_DEV,
+        "app:\n  dependencies:\n    team-network-policies: {}\n",
+    );
+    for file in [POLICIES_DEV, QUOTAS_DEV] {
+        example.assert_finding(
+            file,
+            "§8.5",
+            "`team-network-policies/default`, `team-quotas/default` depend on one another",
+        );
+    }
+}
+
+#[test]
+fn checks_the_types_of_dependencies() {
+    let example = Example::new();
+    example.write(WHOAMI_DEV, "app:\n  dependencies:\n    - katib\n");
+    example.assert_finding(WHOAMI_DEV, "§8.1", "`dependencies` must be a mapping");
+    example.write(WHOAMI_DEV, "app:\n  dependencies:\n    katib: true\n");
+    example.assert_finding(WHOAMI_DEV, "§8.5", "`dependencies.katib` must be a mapping");
+    example.write(
+        WHOAMI_DEV,
+        "app:\n  dependencies:\n    katib:\n      instance: 1\n",
+    );
+    example.assert_finding(
+        WHOAMI_DEV,
+        "§8.5",
+        "`dependencies.katib.instance` must be a string",
+    );
+}
