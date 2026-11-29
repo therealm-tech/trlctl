@@ -2,6 +2,8 @@
 {% block frontmatter %}
 ---
 title: {{ page.title | tojson }}
+sidebar:
+  label: {{ cluster.name | tojson }}
 ---
 
 {% endblock %}

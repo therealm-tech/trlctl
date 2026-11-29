@@ -76,9 +76,10 @@ tasks:
       - npm ci --prefix docs
 
   site:test:
-    desc: Build, with npm, the site `trlctl docs site` creates for the worked example
+    desc: Test the sidebar of, and build with npm, the site `trlctl docs site` creates for the worked example
     cmds:
       - cargo build
+      - node --test tests/site/sidebar.test.mjs
       - |
         work="$(mktemp -d)"
         trap 'rm -rf "$work"' EXIT
@@ -87,6 +88,7 @@ tasks:
         cd "$work/example/site"
         npm ci --no-audit --no-fund
         PATH="{{.ROOT_DIR}}/target/debug:$PATH" npm run build
+        grep -q '>Clusters</span>' dist/layout/index.html
 
   build:
     desc: Build the release binary

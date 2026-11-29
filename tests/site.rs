@@ -28,6 +28,8 @@ fn creates_a_site_that_renders_the_layout_around_it() {
     for file in [
         "astro.config.mjs",
         "src/content.config.mjs",
+        "src/route-data.mjs",
+        "src/sidebar.mjs",
         "src/content/docs/index.md",
         ".gitignore",
     ] {
