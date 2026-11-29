@@ -1,0 +1,230 @@
+//! The model `trlctl docs export` prints. Its JSON Schema is committed as
+//! `schemas/docs-export.schema.json`; a change here bumps `SCHEMA_VERSION`
+//! when it is not backward compatible.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+/// Bumped on every change a consumer of the previous model could break on.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// A layout, resolved: every instance with its effective configuration, and
+/// the documentation of every place the specification lets one document.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Export {
+    pub schema_version: u32,
+    /// The version of the layout specification the model follows.
+    pub spec_version: String,
+    /// Whether both roles share one layout root, whose documentation is then
+    /// the platform's (layout specification §4).
+    pub shared_layout_root: bool,
+    pub catalog: Catalog,
+    pub platform: Platform,
+    /// Every instance, keyed by its id `<cluster>/<env>/<app>/<instance>`.
+    pub instances: BTreeMap<String, Instance>,
+    pub dependency_graph: DependencyGraph,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Catalog {
+    /// The documentation at the layout root; `null` when the root is shared.
+    pub documentation: Option<Documentation>,
+    pub apps: BTreeMap<String, CatalogApp>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogApp {
+    pub documentation: Documentation,
+    /// The ids of the app's instances.
+    pub instances: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Platform {
+    pub documentation: Documentation,
+    pub envs: BTreeMap<String, Env>,
+    pub clusters: BTreeMap<String, Cluster>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Env {
+    pub documentation: Documentation,
+    pub instances: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Cluster {
+    pub documentation: Documentation,
+    pub bootstrap: Option<Document>,
+    pub repo: Repos,
+    pub envs: BTreeMap<String, Env>,
+}
+
+/// The repositories a `cluster.yaml` names, without credentials.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Repos {
+    pub catalog: Repo,
+    pub platform: Repo,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Repo {
+    pub url: String,
+    pub revision: String,
+    pub path: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Instance {
+    pub cluster: String,
+    pub env: String,
+    pub app: String,
+    pub instance: String,
+    pub source: Source,
+    /// The effective `app.yaml` configuration.
+    pub config: Resolved,
+    /// The effective configuration of each binding file, keyed by binding.
+    pub bindings: BTreeMap<String, Resolved>,
+    /// The Helm values files of the levels that exist, least specific first;
+    /// empty for a source that is not a Helm chart.
+    pub values_files: Vec<LevelFile>,
+    /// The plain manifests of the instance's `manifests/`.
+    pub manifests: Vec<String>,
+    /// The documentation of the four levels, least specific first: the
+    /// `README.md` of each stacks on the instance's documentation.
+    pub documentation: Vec<LevelDocumentation>,
+    /// The ids of the instances this one depends on.
+    pub dependencies: Vec<String>,
+    /// The ids of the instances that depend on this one.
+    pub dependents: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    /// `helm`, `kustomize`, `jsonnet` or `manifests`; `null` for a directory
+    /// of another repository, whose type depends on content trlctl does not
+    /// fetch.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub repository: String,
+    pub chart: Option<String>,
+    pub path: Option<String>,
+    pub revision: String,
+    pub held_by_catalog: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Resolved {
+    pub effective: serde_json::Value,
+    /// The level file each leaf comes from, keyed by its JSON Pointer.
+    pub provenance: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum Level {
+    Catalogue,
+    Env,
+    ClusterApp,
+    Instance,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct LevelFile {
+    pub level: Level,
+    pub path: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct LevelDocumentation {
+    pub level: Level,
+    pub documentation: Documentation,
+}
+
+/// The documentation of one place: its `README.md`, the Markdown documents
+/// of its `docs/`, and the other files of `docs/` those reference.
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Documentation {
+    pub readme: Option<Document>,
+    pub docs: Vec<Document>,
+    pub assets: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Document {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct DependencyGraph {
+    pub nodes: Vec<String>,
+    pub edges: Vec<Edge>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Edge {
+    pub from: String,
+    pub to: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::Export;
+
+    /// The committed schema matches the model; `task schema` rewrites it.
+    #[test]
+    fn the_committed_schema_matches_the_model() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas/docs-export.schema.json");
+        let schema = serde_json::to_string_pretty(&schemars::schema_for!(Export)).unwrap() + "\n";
+        if std::env::var_os("TRLCTL_UPDATE_SCHEMA").is_some() {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, &schema).unwrap();
+        }
+        let committed = fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            committed == schema,
+            "{} is out of date: run `task schema`",
+            path.display()
+        );
+    }
+}

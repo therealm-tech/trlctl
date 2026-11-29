@@ -1,0 +1,232 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use assert_cmd::cargo::cargo_bin_cmd;
+use predicates::str::contains;
+use tempfile::TempDir;
+use trlctl::docs::export::{InvalidLayout, export};
+use trlctl::docs::model::Level;
+
+/// A temporary copy of the worked example, outside any Git checkout.
+fn example() -> (TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("example");
+    copy_dir(Path::new("tests/fixtures/example"), &root);
+    (dir, root)
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+const WHOAMI_PROD: &str = "prod-eu-1/prod/whoami/default";
+
+#[test]
+fn resolves_every_instance_of_the_worked_example() {
+    let (_dir, root) = example();
+    let model = export(&root, &root).unwrap();
+    assert_eq!(model.instances.len(), 10);
+    assert_eq!(model.dependency_graph.nodes.len(), 10);
+    let whoami = &model.instances[WHOAMI_PROD];
+    assert_eq!(whoami.source.kind.as_deref(), Some("helm"));
+    assert_eq!(whoami.source.revision, "catalog-2026.10.0");
+    assert!(whoami.source.held_by_catalog);
+    assert_eq!(
+        whoami
+            .config
+            .provenance
+            .get("/namespace")
+            .map(String::as_str),
+        Some("apps/whoami/app.yaml")
+    );
+    assert_eq!(
+        whoami.bindings["argocd"]
+            .provenance
+            .get("/ignoreDifferences")
+            .map(String::as_str),
+        Some("clusters/prod-eu-1/envs/prod/apps/whoami/default/argocd.yaml")
+    );
+    assert_eq!(whoami.manifests.len(), 2);
+}
+
+#[test]
+fn stacks_the_readme_of_each_level() {
+    let (_dir, root) = example();
+    let model = export(&root, &root).unwrap();
+    let levels: Vec<(Level, Option<&str>)> = model.instances[WHOAMI_PROD]
+        .documentation
+        .iter()
+        .map(|l| {
+            (
+                l.level,
+                l.documentation.readme.as_ref().map(|d| d.path.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            (Level::Catalogue, Some("apps/whoami/README.md")),
+            (Level::Env, None),
+            (Level::ClusterApp, None),
+            (
+                Level::Instance,
+                Some("clusters/prod-eu-1/envs/prod/apps/whoami/default/README.md")
+            ),
+        ]
+    );
+    let catalogue = &model.instances[WHOAMI_PROD].documentation[0].documentation;
+    assert_eq!(
+        catalogue.docs[0].path,
+        "apps/whoami/docs/troubleshooting.md"
+    );
+    assert!(
+        catalogue.docs[0]
+            .content
+            .starts_with("# Troubleshooting whoami")
+    );
+}
+
+#[test]
+fn documents_the_places_outside_instances() {
+    let (_dir, root) = example();
+    let model = export(&root, &root).unwrap();
+    assert!(model.shared_layout_root);
+    assert!(model.catalog.documentation.is_none());
+    assert_eq!(
+        model
+            .platform
+            .documentation
+            .readme
+            .as_ref()
+            .map(|d| d.path.as_str()),
+        Some("README.md")
+    );
+    let mgmt = &model.platform.clusters["mgmt-1"];
+    assert_eq!(
+        mgmt.bootstrap.as_ref().map(|d| d.path.as_str()),
+        Some("clusters/mgmt-1/BOOTSTRAP.md")
+    );
+    let staging = &model.platform.clusters["nonprod-1"].envs["staging"];
+    assert!(staging.documentation.readme.is_some());
+    assert_eq!(model.platform.envs["prod"].instances.len(), 5);
+    assert_eq!(model.catalog.apps["whoami"].instances.len(), 3);
+}
+
+#[test]
+fn links_dependencies_both_ways() {
+    let (_dir, root) = example();
+    let model = export(&root, &root).unwrap();
+    let (policies, quotas) = (
+        "nonprod-1/dev/team-network-policies/default",
+        "nonprod-1/dev/team-quotas/default",
+    );
+    assert_eq!(model.instances[policies].dependencies, [quotas]);
+    assert_eq!(model.instances[quotas].dependents, [policies]);
+    assert!(
+        model
+            .dependency_graph
+            .edges
+            .iter()
+            .any(|e| e.from == policies && e.to == quotas)
+    );
+}
+
+#[test]
+fn lists_only_the_assets_a_document_references() {
+    let (_dir, root) = example();
+    fs::create_dir_all(root.join("apps/whoami/docs/img")).unwrap();
+    fs::write(root.join("apps/whoami/docs/img/flow.png"), "").unwrap();
+    fs::write(root.join("apps/whoami/docs/img/unused.png"), "").unwrap();
+    fs::write(
+        root.join("apps/whoami/docs/troubleshooting.md"),
+        "# Troubleshooting\n\n![flow](img/flow.png)\n",
+    )
+    .unwrap();
+    let model = export(&root, &root).unwrap();
+    assert_eq!(
+        model.catalog.apps["whoami"].documentation.assets,
+        ["apps/whoami/docs/img/flow.png"]
+    );
+}
+
+#[test]
+fn keeps_credentials_out_of_repository_urls() {
+    let (_dir, root) = example();
+    fs::write(
+        root.join("clusters/prod-eu-1/cluster.yaml"),
+        "repo:\n  catalog:\n    url: https://user:s3cret@git.example.com/platform/gitops.git\n    \
+         revision: main\n  platform:\n    url: https://git.example.com/platform/gitops.git\n    \
+         revision: main\n",
+    )
+    .unwrap();
+    let model = export(&root, &root).unwrap();
+    let json = serde_json::to_string(&model).unwrap();
+    assert!(!json.contains("s3cret"));
+    assert_eq!(
+        model.instances[WHOAMI_PROD].source.repository,
+        "https://git.example.com/platform/gitops.git"
+    );
+}
+
+#[test]
+fn documents_a_catalogue_with_its_own_layout_root() {
+    let (_catalog_dir, catalog) = example();
+    let (_platform_dir, platform) = example();
+    let model = export(&catalog, &platform).unwrap();
+    assert!(!model.shared_layout_root);
+    assert!(model.catalog.documentation.is_some());
+}
+
+#[test]
+fn refuses_an_invalid_layout() {
+    let (_dir, root) = example();
+    fs::remove_file(root.join("clusters/prod-eu-1/cluster.yaml")).unwrap();
+    let error = export(&root, &root).unwrap_err();
+    let InvalidLayout(findings) = error.downcast::<InvalidLayout>().unwrap();
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "clusters/prod-eu-1/cluster.yaml")
+    );
+}
+
+#[test]
+fn prints_the_model_as_json() {
+    let (_dir, root) = example();
+    let output = cargo_bin_cmd!("trlctl")
+        .args(["docs", "export", "--catalog"])
+        .arg(&root)
+        .arg("--platform")
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let model: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(model["schemaVersion"], 1);
+    assert_eq!(model["specVersion"], "1.0");
+}
+
+#[test]
+fn prints_the_violations_on_stderr_and_nothing_on_stdout() {
+    let (_dir, root) = example();
+    fs::remove_file(root.join("clusters/prod-eu-1/cluster.yaml")).unwrap();
+    cargo_bin_cmd!("trlctl")
+        .args(["docs", "export", "--catalog"])
+        .arg(&root)
+        .arg("--platform")
+        .arg(&root)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(contains("clusters/prod-eu-1/cluster.yaml"));
+}

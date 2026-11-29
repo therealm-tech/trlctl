@@ -22,7 +22,10 @@ It implements the specification's core and its Argo CD binding, whose
 
 - `trlctl init` creates a layout's skeleton, with a cluster's `cluster.yaml`;
 - `trlctl validate` checks a layout against every rule of the specification
-  that can be checked on files, and warns about what Argo CD would fail on.
+  that can be checked on files, and warns about what Argo CD would fail on;
+- `trlctl docs export` prints the resolved layout as JSON, for documentation
+  templates: every instance with its effective configuration, where each value
+  comes from, its dependencies, and the documentation files of every level.
 
 It works offline, on local checkouts: it does not render Argo CD objects, talk
 to a cluster, or fetch the repositories a `cluster.yaml` names. See
@@ -223,7 +226,7 @@ In JSON, each finding carries `file`, `severity` (`error` or `warning`),
 | Status | Meaning |
 | --- | --- |
 | `0` | Success; for `validate`, the layout follows the specification, warnings or not |
-| `1` | `validate` found at least one violation |
+| `1` | `validate` or `docs export` found at least one violation |
 | `2` | Usage error, unreadable file or directory, or `init` refused to write |
 
 The Argo CD settings of an instance, `project`, `syncOptions`,
@@ -234,6 +237,33 @@ nothing reads it.
 What `validate` reads, how it builds each instance's effective
 configuration, and which checks depend on Git are described in
 [ARCHITECTURE.md](ARCHITECTURE.md#validate).
+
+Export the resolved layout of a repository holding both roles, for a
+documentation site or a template:
+
+```sh
+trlctl docs export > layout.json
+```
+
+It takes the same `--catalog` and `--platform` as `validate`, and prints
+nothing when the layout has a violation: it lists the violations on stderr
+and exits with `1`. The model is keyed by instance id,
+`<cluster>/<env>/<app>/<instance>`, and holds:
+
+- each instance's source, effective `app.yaml` and `argocd.yaml`
+  configuration, with the level file every value comes from as a JSON Pointer,
+  its Helm values files and plain manifests, the instances it depends on and
+  those depending on it;
+- the documentation files of every place the specification lets one
+  document, with the content of each Markdown document, and the other files of
+  `docs/` they reference;
+- the dependency graph, as nodes and edges;
+- `schemaVersion`, raised on every change that could break a consumer, and
+  `specVersion`, the version of the specification it follows.
+
+Its JSON Schema is
+[`schemas/docs-export.schema.json`](schemas/docs-export.schema.json).
+Repository URLs come without their credentials.
 
 ## Contributing
 

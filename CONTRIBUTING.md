@@ -58,6 +58,18 @@ task test -- --test validate rejects_a_revision_without_url
   test changes one file and asserts the finding it causes, with its section.
 - **`tests/init.rs`** runs the `trlctl` binary in temporary directories,
   including temporary Git repositories with an `origin` remote.
+- **`tests/docs.rs`** runs `docs export` on the same fixture and asserts what
+  the model holds.
+
+The JSON Schema of `docs export`,
+[`schemas/docs-export.schema.json`](schemas/docs-export.schema.json), is
+generated from the model's types; a unit test fails when it is out of date.
+Regenerate it after changing the model, and raise `SCHEMA_VERSION` in
+[`src/docs/model.rs`](src/docs/model.rs) when the change can break a consumer:
+
+```sh
+task schema
+```
 
 No test needs a network, a container runtime or a cluster.
 

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -12,13 +13,13 @@ use crate::urls::{is_git_url, without_credentials};
 /// The `app.yaml` fields whose type is a string (layout specification §8.1).
 pub(super) const STRING_FIELDS: [&str; 5] = ["url", "chart", "path", "revision", "namespace"];
 
-pub(super) enum Loaded {
+pub(crate) enum Loaded {
     Missing,
     Unparsable(String),
     Value(Value),
 }
 
-pub(super) fn load(path: &Path) -> Result<Loaded> {
+pub(crate) fn load(path: &Path) -> Result<Loaded> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -44,7 +45,7 @@ pub(super) fn load(path: &Path) -> Result<Loaded> {
 }
 
 /// What the file of one level brings to an effective configuration.
-pub(super) enum ConfigLevel {
+pub(crate) enum ConfigLevel {
     /// A null root key, which discards the less specific levels.
     Discard,
     /// Empty when the level contributes nothing.
@@ -52,7 +53,7 @@ pub(super) enum ConfigLevel {
 }
 
 impl ConfigLevel {
-    pub(super) fn nothing() -> Self {
+    pub(crate) fn nothing() -> Self {
         Self::Override(Mapping::new())
     }
 }
@@ -251,30 +252,80 @@ fn check_dependency_types(entries: &Mapping, file: &str, out: &mut Findings) {
 
 /// The effective configuration of `levels`, from least to most specific
 /// (layout specification §10.2).
-pub(super) fn effective<'a>(levels: impl IntoIterator<Item = &'a ConfigLevel>) -> Mapping {
+pub(crate) fn effective<'a>(levels: impl IntoIterator<Item = &'a ConfigLevel>) -> Mapping {
+    resolve(levels.into_iter().map(|level| ("", level))).0
+}
+
+/// The file each value of an effective configuration comes from, keyed by
+/// the JSON Pointer (RFC 6901) of each leaf: a scalar, a sequence or an
+/// empty mapping.
+pub(crate) type Provenance = BTreeMap<String, String>;
+
+/// The effective configuration of `levels`, each given with its file, from
+/// least to most specific, and the provenance of its values.
+pub(crate) fn resolve<'a>(
+    levels: impl IntoIterator<Item = (&'a str, &'a ConfigLevel)>,
+) -> (Mapping, Provenance) {
     let mut effective = Mapping::new();
-    for level in levels {
+    let mut provenance = Provenance::new();
+    for (file, level) in levels {
         match level {
-            ConfigLevel::Discard => effective.clear(),
-            ConfigLevel::Override(app) => merge(&mut effective, app),
+            ConfigLevel::Discard => {
+                effective.clear();
+                provenance.clear();
+            }
+            ConfigLevel::Override(fields) => {
+                merge(&mut effective, fields, "", file, &mut provenance);
+            }
         }
     }
-    effective
+    (effective, provenance)
 }
 
 /// Overrides `base` with `over`: mappings combine key by key, a null value
 /// removes the key, and anything else replaces.
-fn merge(base: &mut Mapping, over: &Mapping) {
+fn merge(base: &mut Mapping, over: &Mapping, prefix: &str, file: &str, origin: &mut Provenance) {
     for (key, value) in over {
+        let pointer = format!("{prefix}/{}", pointer_token(key));
         if value.is_null() {
             base.remove(key);
+            forget(origin, &pointer);
             continue;
         }
-        match (base.get_mut(key), value) {
-            (Some(Value::Mapping(below)), Value::Mapping(above)) => merge(below, above),
-            _ => {
-                base.insert(key.clone(), without_nulls(value));
+        if let (Some(Value::Mapping(below)), Value::Mapping(above)) = (base.get_mut(key), value) {
+            merge(below, above, &pointer, file, origin);
+        } else {
+            let value = without_nulls(value);
+            forget(origin, &pointer);
+            record(&value, &pointer, file, origin);
+            base.insert(key.clone(), value);
+        }
+    }
+}
+
+fn pointer_token(key: &Value) -> String {
+    display(key).replace('~', "~0").replace('/', "~1")
+}
+
+fn forget(origin: &mut Provenance, pointer: &str) {
+    let below = format!("{pointer}/");
+    origin.retain(|key, _| key != pointer && !key.starts_with(&below));
+}
+
+fn record(value: &Value, pointer: &str, file: &str, origin: &mut Provenance) {
+    match value {
+        Value::Mapping(mapping) if !mapping.is_empty() => {
+            for (key, value) in mapping {
+                record(
+                    value,
+                    &format!("{pointer}/{}", pointer_token(key)),
+                    file,
+                    origin,
+                );
             }
+        }
+        _ => {
+            origin.insert(pointer.to_owned(), file.to_owned());
         }
     }
 }
@@ -404,7 +455,11 @@ pub(super) fn kind(value: &Value) -> &'static str {
 mod tests {
     use serde_yaml_ng::{Mapping, Value};
 
-    use super::{ConfigLevel, effective, merge};
+    use super::{ConfigLevel, Provenance, effective, resolve};
+
+    fn merge(base: &mut Mapping, over: &Mapping) {
+        super::merge(base, over, "", "", &mut Provenance::new());
+    }
 
     fn mapping(yaml: &str) -> Mapping {
         serde_yaml_ng::from_str(yaml).unwrap()
@@ -508,5 +563,49 @@ mod tests {
             mapping("managedNamespaceMetadata: {labels: {b: '2'}}")
         );
         assert!(!base.contains_key(Value::from("chart")));
+    }
+
+    #[test]
+    fn records_the_file_of_each_leaf() {
+        let (catalogue, env) = (
+            level("namespace: x\nmanagedNamespaceMetadata: {labels: {a.b/c: '1', d: '2'}}"),
+            level("managedNamespaceMetadata: {labels: {d: '3'}}\nsyncOptions: [A]"),
+        );
+        let (_, provenance) = resolve([("cat", &catalogue), ("env", &env)]);
+        let expected: Provenance = [
+            ("/managedNamespaceMetadata/labels/a.b~1c", "cat"),
+            ("/managedNamespaceMetadata/labels/d", "env"),
+            ("/namespace", "cat"),
+            ("/syncOptions", "env"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+        assert_eq!(provenance, expected);
+    }
+
+    #[test]
+    fn forgets_the_provenance_of_what_null_and_discard_remove() {
+        let (catalogue, env, instance) = (
+            level("namespace: x\nlabels: {a: '1', b: '2'}"),
+            level("labels: {a: null}"),
+            ConfigLevel::Discard,
+        );
+        let (_, provenance) = resolve([("cat", &catalogue), ("env", &env)]);
+        assert_eq!(
+            provenance.keys().collect::<Vec<_>>(),
+            ["/labels/b", "/namespace"]
+        );
+        let (effective, provenance) =
+            resolve([("cat", &catalogue), ("env", &env), ("inst", &instance)]);
+        assert!(effective.is_empty() && provenance.is_empty());
+    }
+
+    #[test]
+    fn a_replaced_mapping_takes_the_provenance_of_its_new_leaves() {
+        let (catalogue, env) = (level("labels: {a: '1'}"), level("labels: x"));
+        let (_, provenance) = resolve([("cat", &catalogue), ("env", &env)]);
+        assert_eq!(provenance.get("/labels").map(String::as_str), Some("env"));
+        assert!(!provenance.contains_key("/labels/a"));
     }
 }

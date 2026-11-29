@@ -12,7 +12,7 @@ use super::config::{Loaded, load};
 use super::{Findings, entries, is_dir, is_file, relative, unreadable};
 
 /// The file names that make a directory a Kustomize source (layout specification §8.3).
-pub(super) const KUSTOMIZATION_FILES: [&str; 3] =
+pub(crate) const KUSTOMIZATION_FILES: [&str; 3] =
     ["kustomization.yaml", "kustomization.yml", "Kustomization"];
 
 static JSONNET_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
@@ -312,7 +312,7 @@ fn stays_inside(from: &Path, reference: &str, root: &Path) -> bool {
     normalise(&from.join(reference)).starts_with(normalise(root))
 }
 
-fn normalise(path: &Path) -> PathBuf {
+pub(crate) fn normalise(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for component in path.components() {
         match component {

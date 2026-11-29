@@ -7,6 +7,7 @@ use clap::builder::BoolishValueParser;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use tracing_subscriber::EnvFilter;
 
+use trlctl::docs::export::{InvalidLayout, export};
 use trlctl::init::{self, Prompt, Scope};
 use trlctl::validate::{Finding, Severity, validate};
 
@@ -46,6 +47,15 @@ enum Command {
     Init(InitArgs),
     /// Check a layout against the specification
     Validate(ValidateArgs),
+    /// Document a layout
+    #[command(subcommand)]
+    Docs(DocsCommand),
+}
+
+#[derive(Subcommand)]
+enum DocsCommand {
+    /// Print the resolved layout as JSON, for documentation templates
+    Export(LayoutArgs),
 }
 
 #[derive(Args)]
@@ -86,7 +96,7 @@ struct InitArgs {
 }
 
 #[derive(Args)]
-struct ValidateArgs {
+struct LayoutArgs {
     /// Layout root of the repo catalogue (the directory holding `apps/`)
     #[arg(long, env = "TRLCTL_CATALOG", default_value = ".")]
     catalog: PathBuf,
@@ -94,6 +104,12 @@ struct ValidateArgs {
     /// Layout root of the repo platform (the directory holding `envs/` and `clusters/`)
     #[arg(long, env = "TRLCTL_PLATFORM", default_value = ".")]
     platform: PathBuf,
+}
+
+#[derive(Args)]
+struct ValidateArgs {
+    #[command(flatten)]
+    layout: LayoutArgs,
 
     /// Format of the findings on stdout
     #[arg(long, env = "TRLCTL_OUTPUT", value_enum, default_value_t = Output::Human)]
@@ -115,6 +131,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Init(args) => run_init(args),
         Command::Validate(args) => run_validate(&args),
+        Command::Docs(DocsCommand::Export(args)) => run_docs_export(&args),
     };
     result.unwrap_or_else(|error| {
         eprintln!("error: {error:#}");
@@ -155,9 +172,9 @@ fn run_init(args: InitArgs) -> Result<ExitCode> {
 }
 
 fn run_validate(args: &ValidateArgs) -> Result<ExitCode> {
-    let findings = validate(&args.catalog, &args.platform)?;
+    let findings = validate(&args.layout.catalog, &args.layout.platform)?;
     match args.output {
-        Output::Human => print_human(&findings),
+        Output::Human => print_human(&findings, &mut io::stdout()),
         Output::Json => println!("{}", serde_json::json!({ "findings": findings })),
     }
     Ok(if findings.iter().any(Finding::is_error) {
@@ -167,16 +184,38 @@ fn run_validate(args: &ValidateArgs) -> Result<ExitCode> {
     })
 }
 
-fn print_human(findings: &[Finding]) {
+fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {
+    match export(&args.catalog, &args.platform) {
+        Ok(model) => {
+            println!("{}", serde_json::to_string_pretty(&model)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error) => match error.downcast::<InvalidLayout>() {
+            Ok(InvalidLayout(findings)) => {
+                print_human(&findings, &mut io::stderr());
+                Ok(ExitCode::from(EXIT_VIOLATIONS))
+            }
+            Err(error) => Err(error),
+        },
+    }
+}
+
+/// Prints the findings to `out`, one per line, then their count to stderr.
+fn print_human(findings: &[Finding], out: &mut impl Write) {
     for finding in findings {
         let severity = match finding.severity {
             Severity::Error => "",
             Severity::Warning => "warning: ",
         };
-        match &finding.section {
-            Some(section) => println!("{}: {severity}{section}: {}", finding.file, finding.message),
-            None => println!("{}: {severity}{}", finding.file, finding.message),
-        }
+        // A closed pipe must not turn into a panic; the exit status still says it all.
+        let _ = match &finding.section {
+            Some(section) => writeln!(
+                out,
+                "{}: {severity}{section}: {}",
+                finding.file, finding.message
+            ),
+            None => writeln!(out, "{}: {severity}{}", finding.file, finding.message),
+        };
     }
     let errors = findings.iter().filter(|f| f.is_error()).count();
     let warnings = findings.len() - errors;
