@@ -43,9 +43,7 @@ pub(super) fn check_catalogue_source(
     let manifests = format!("apps/{app}/manifests");
     let jsonnet = format!("apps/{app}/jsonnet");
     let charts = format!("apps/{app}/charts/");
-    let is_chart = path
-        .strip_prefix(&charts)
-        .is_some_and(|chart| !chart.is_empty() && !chart.contains('/'));
+    let is_chart = path.strip_prefix(&charts).is_some_and(is_directory_name);
     let kind = if is_chart {
         Kind::Chart
     } else if path == jsonnet {
@@ -92,6 +90,10 @@ pub(super) fn check_catalogue_source(
         }
     }
     check_jsonnet_imports(catalog, app, kind, Path::new(path), out)
+}
+
+fn is_directory_name(segment: &str) -> bool {
+    !matches!(segment, "" | "." | "..") && !segment.contains('/')
 }
 
 /// Only the files directly in the directory count, as for the source type (§8.3).
