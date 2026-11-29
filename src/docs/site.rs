@@ -40,6 +40,8 @@ pub struct Options<'a> {
     pub site: Option<&'a str>,
     /// The path the site is served under, when not `/`.
     pub base: Option<&'a str>,
+    /// Where repository files are read, as a URL with `{path}` in it.
+    pub source_url: Option<&'a str>,
     pub catalog: &'a Path,
     pub platform: &'a Path,
 }
@@ -61,6 +63,8 @@ struct Settings<'a> {
     base: Option<String>,
     catalog: String,
     platform: String,
+    #[serde(rename = "sourceUrl", skip_serializing_if = "Option::is_none")]
+    source_url: Option<&'a str>,
 }
 
 /// The layout roots of a site, as its settings name them.
@@ -68,6 +72,8 @@ struct Settings<'a> {
 struct Roots {
     catalog: PathBuf,
     platform: PathBuf,
+    #[serde(rename = "sourceUrl")]
+    source_url: Option<String>,
 }
 
 /// What rendering a site's pages needs, read from its settings.
@@ -77,6 +83,8 @@ pub struct Site {
     pub platform: PathBuf,
     /// The directory the pages are rendered into.
     pub out: PathBuf,
+    /// Where repository files are read, as a URL with `{path}` in it.
+    pub source_url: Option<String>,
 }
 
 /// Reads the settings of the site in `dir`.
@@ -104,6 +112,7 @@ pub fn load(dir: &Path) -> Result<Site> {
         catalog: dir.join(roots.catalog),
         platform: dir.join(roots.platform),
         out: dir.join(LAYOUT_DIR),
+        source_url: roots.source_url,
     })
 }
 
@@ -143,6 +152,7 @@ pub fn scaffold(options: &Options) -> Result<Vec<PathBuf>> {
         base,
         catalog: root(options.catalog)?,
         platform: root(options.platform)?,
+        source_url: options.source_url,
     })? + "\n";
     let mut written = Vec::new();
     let generated = [(SETTINGS, settings)];
@@ -173,7 +183,8 @@ fn absolute(path: &Path) -> Result<PathBuf> {
     Ok(normalise(&path))
 }
 
-/// `to` relative to the directory `from`; `to` itself when they share no root.
+/// `to` relative to the directory `from`; `to` itself when they share nothing
+/// but the root, where a relative path would climb to it.
 fn relative_to(from: &Path, to: &Path) -> PathBuf {
     let from: Vec<Component> = from.components().collect();
     let to_components: Vec<Component> = to.components().collect();
@@ -182,7 +193,9 @@ fn relative_to(from: &Path, to: &Path) -> PathBuf {
         .zip(&to_components)
         .take_while(|(a, b)| a == b)
         .count();
-    if common == 0 {
+    let only_root =
+        common == 1 && matches!(to_components[0], Component::RootDir | Component::Prefix(_));
+    if common == 0 || only_root {
         return to.to_owned();
     }
     let mut relative = PathBuf::new();
@@ -217,6 +230,10 @@ mod tests {
         assert_eq!(
             relative_to(Path::new("/r"), Path::new("/r")),
             PathBuf::from(".")
+        );
+        assert_eq!(
+            relative_to(Path::new("/tmp/site"), Path::new("/home/me/gitops")),
+            PathBuf::from("/home/me/gitops")
         );
     }
 }
