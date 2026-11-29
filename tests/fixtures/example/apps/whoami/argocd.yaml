@@ -1,0 +1,7 @@
+argocd:
+  project: default
+  syncOptions:
+    - CreateNamespace=true
+  managedNamespaceMetadata:
+    labels:
+      pod-security.kubernetes.io/enforce: restricted

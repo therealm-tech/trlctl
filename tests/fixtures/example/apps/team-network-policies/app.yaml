@@ -1,6 +1,5 @@
 app:
   path: apps/team-network-policies/jsonnet
-  project: default
   dependencies:
     # The policies select the namespaces team-quotas creates.
     team-quotas: {}

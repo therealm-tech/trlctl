@@ -1,4 +1,3 @@
-# A null app discards the catalogue's app.yaml of argocd on this cluster,
-# whose argocd namespace exists before Argo CD does: the instance declares
-# the app anew, without creating or labelling that namespace.
+# A null app discards the catalogue's app.yaml of argocd on this cluster:
+# the instance declares the app anew.
 app: null

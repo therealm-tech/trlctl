@@ -1,0 +1,2 @@
+argocd:
+  project: default

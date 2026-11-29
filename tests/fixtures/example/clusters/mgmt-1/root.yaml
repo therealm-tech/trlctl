@@ -42,7 +42,7 @@ spec:
     namespace: argocd
   sources:
     - repoURL: ghcr.io/therealm-tech/charts
-      chart: therealm-layout
+      chart: therealm-layout-argocd
       targetRevision: 1.0.0
       helm:
         releaseName: root-mgmt-1
@@ -80,7 +80,7 @@ spec:
     namespace: argocd
   sources:
     - repoURL: ghcr.io/therealm-tech/charts
-      chart: therealm-layout
+      chart: therealm-layout-argocd
       targetRevision: 1.0.0
       helm:
         releaseName: root-nonprod-1
@@ -118,7 +118,7 @@ spec:
     namespace: argocd
   sources:
     - repoURL: ghcr.io/therealm-tech/charts
-      chart: therealm-layout
+      chart: therealm-layout-argocd
       targetRevision: 1.0.0
       helm:
         releaseName: root-prod-eu-1
