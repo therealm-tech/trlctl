@@ -16,7 +16,7 @@ const EXIT_ERROR: u8 = 2;
 /// warnings alone leave the status at 0.
 const EXIT_VIOLATIONS: u8 = 1;
 
-/// Scaffold and validate repositories that follow the therealm Argo CD layout.
+/// Scaffold and validate repositories that follow the THEREALM GitOps layout.
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {

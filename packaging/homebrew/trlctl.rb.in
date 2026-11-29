@@ -1,5 +1,5 @@
 class Trlctl < Formula
-  desc "Scaffold and validate repositories that follow the therealm Argo CD layout"
+  desc "Scaffold and validate repositories that follow the THEREALM GitOps layout"
   homepage "https://github.com/therealm-tech/trlctl"
   version "@VERSION@"
   license "MIT"

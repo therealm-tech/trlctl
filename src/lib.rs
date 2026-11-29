@@ -1,4 +1,4 @@
-//! Scaffolding and validation of repositories that follow the therealm Argo CD
+//! Scaffolding and validation of repositories that follow the THEREALM GitOps
 //! layout (<https://github.com/therealm-tech/layout-spec>).
 
 pub mod git;
