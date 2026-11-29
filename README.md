@@ -295,6 +295,14 @@ the layout reads.
 With `--templates <dir>`, your own templates render the pages instead of a
 preset; [docs/templates.md](docs/templates.md) describes what they receive.
 
+While writing documentation, keep the output current: with `--watch`, `render`
+renders again on every change to the layout or to the templates, reports
+each render or the violations that stop it on stderr, and runs until Ctrl-C.
+
+```sh
+trlctl docs render --preset starlight --out site/src/content/docs/layout --clean --watch
+```
+
 ## Compatibility
 
 The version of the specification each stable release of `trlctl` implements.

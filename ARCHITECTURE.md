@@ -108,6 +108,10 @@ they test.
   [`src/docs/presets/`](src/docs/presets/), embedded in the binary; the
   Starlight ones extend the Markdown ones, adding the frontmatter and dropping
   the heading Starlight writes itself.
+- **[`src/docs/watch.rs`](src/docs/watch.rs)** — `docs render --watch`: a
+  debounced watcher on the layout roots and the template directory, which
+  calls back on every change outside the output directory until `SIGINT` or
+  `SIGTERM`.
 - **[`src/urls.rs`](src/urls.rs)** — URL forms: a Git repository URL, a Helm
   chart repository or OCI registry, the `https://` form of a remote, and the
   normalised form two URLs of one repository share.
@@ -283,6 +287,15 @@ non-empty output needs `--clean`, which empties it first. An output that holds
 a layout root, or sits where the layout reads files, is refused even with
 `--clean`: the first would delete the layout, the second would feed rendered
 pages back into its documentation.
+
+**A watch that outlives a broken layout.** Under `--watch`, a violation or a
+failing template is reported and the watch goes on, since the next edit
+usually fixes it. Only a directory the command rendered into, or was told to
+clean, is emptied again: a first pass on a broken layout must not cost the
+files of a directory that was not empty. `SIGINT` and `SIGTERM` let the
+render under way finish, then exit with `0`. The watcher ignores the output
+directory, which may sit inside a layout root, so a render never triggers
+another.
 
 **Provenance as JSON Pointers.** Label keys such as
 `pod-security.kubernetes.io/enforce` hold dots and slashes, which a dotted

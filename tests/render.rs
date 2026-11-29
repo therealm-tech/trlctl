@@ -256,3 +256,61 @@ fn prints_the_rendered_files() {
         .stdout(predicates::str::contains("site/index.md"));
     assert!(site.read("index.md").starts_with("---\n"));
 }
+
+/// Waits up to ten seconds for `check` to hold.
+#[cfg(unix)]
+fn eventually(mut check: impl FnMut() -> bool) -> bool {
+    for _ in 0..100 {
+        if check() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+#[cfg(unix)]
+#[test]
+fn renders_again_on_changes_and_stops_on_sigterm() {
+    use std::process::{Command, Stdio};
+
+    let site = Site::new();
+    let mut child = Command::new(assert_cmd::cargo::cargo_bin!("trlctl"))
+        .args(["docs", "render", "--watch", "--catalog"])
+        .arg(&site.root)
+        .arg("--platform")
+        .arg(&site.root)
+        .arg("--out")
+        .arg(site.out())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let index = site.out().join("index.md");
+    assert!(eventually(|| index.exists()), "first render missing");
+    // Give the watcher time to start before editing.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    fs::write(site.root.join("README.md"), "# Edited\n\nNew text.\n").unwrap();
+    assert!(
+        eventually(|| fs::read_to_string(&index).is_ok_and(|page| page.contains("New text."))),
+        "the edit was not rendered"
+    );
+    fs::remove_file(site.root.join("clusters/prod-eu-1/cluster.yaml")).unwrap();
+    fs::write(site.root.join("README.md"), "# Broken\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "a violation stopped the watch"
+    );
+    let status = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let mut exit = None;
+    assert!(eventually(|| {
+        exit = child.try_wait().unwrap();
+        exit.is_some()
+    }));
+    assert!(exit.unwrap().success(), "exited with {exit:?}");
+}
