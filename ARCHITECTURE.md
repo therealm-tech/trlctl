@@ -65,6 +65,10 @@ they test.
   files: loading YAML (missing, unparsable or parsed), the shape and field
   types of an `app.yaml` (§8.1), the override of one level by the next
   (§10.2), and the repositories a `cluster.yaml` names (§9).
+- **[`src/validate/dependencies.rs`](src/validate/dependencies.rs)** — the
+  `dependencies` of the instances of one env on one cluster (§8.5): which
+  instances each entry designates, and the groups of instances that depend on
+  one another.
 - **[`src/validate/source.rs`](src/validate/source.rs)** — the sources the
   repo catalogue holds: the form of a `path` without `url`, whether it exists,
   no `Chart.yaml` outside a chart (§8.3), a `*.jsonnet` file and no
@@ -139,6 +143,13 @@ nothing.
 `check_effective` then checks the combination of `chart`, `path`, `url` and
 `revision`. A source with `path` and no `url` lives in the repo catalogue, so
 it is checked there by [`src/validate/source.rs`](src/validate/source.rs).
+
+Once every instance of an env on a cluster is known, each entry of an
+instance's effective `dependencies` must designate at least one of them, and
+no instance may reach itself by following them. Every instance of such a group
+gets the error, so whichever file a reader opens names the whole cycle. An
+entry set to null where no less specific level sets it removes nothing: it
+gets a warning, since `<dep>:` is most likely meant as `<dep>: {}`.
 
 `repo.platform` in each `cluster.yaml` must designate the checkout holding it.
 That is checked only when the platform root is inside a Git checkout: the
