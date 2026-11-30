@@ -3,23 +3,26 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_yaml_ng::{Mapping, Value};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::documentation::{document, place};
 use super::model::{
     Catalog, CatalogApp, Cluster, DependencyGraph, Edge, Env, Export, HistoryStep, Instance, Level,
-    LevelDocumentation, LevelFile, Platform, Repo, Repos, Resolved, SCHEMA_VERSION, Source,
+    LevelDocumentation, LevelFile, ManifestObject, Platform, Repo, Repos, Resolved, SCHEMA_VERSION,
+    Source,
 };
 use crate::SPEC_VERSION;
+use crate::render::objects::from_yaml;
 use crate::urls::without_credentials;
 use crate::validate::config::{ConfigLevel, Loaded, Resolution, load, resolve};
 use crate::validate::dependencies::{self, Entry};
 use crate::validate::manifests::{EXTRA_MANIFESTS, deploys_extra_manifests, yaml_files};
 use crate::validate::source::KUSTOMIZATION_FILES;
 use crate::validate::{
-    Finding, Findings, LevelFiles, entries, is_file, level_files, subdirectories, validate,
+    Finding, Findings, LevelFiles, entries, is_file, level_files, subdirectories, unreadable,
+    validate,
 };
 
 /// The layout breaks the specification, so it has no model.
@@ -218,11 +221,13 @@ impl Walk<'_> {
                 .map(|(id, _)| id.clone())
                 .collect();
             let dir = self.catalog.join("apps").join(app);
+            let extra = yaml_files(self.catalog, &dir.join(EXTRA_MANIFESTS))?;
             apps.insert(
                 app.clone(),
                 CatalogApp {
                     documentation: place(self.catalog, &dir)?,
-                    extra_manifests: yaml_files(self.catalog, &dir.join(EXTRA_MANIFESTS))?,
+                    extra_manifests: extra.clone(),
+                    extra_manifest_objects: manifest_objects(self.catalog, &extra)?,
                     instances: ids,
                 },
             );
@@ -249,9 +254,12 @@ impl Walk<'_> {
         let argocd = resolve(argocd_files.iter().map(|(f, v, l)| (f.as_str(), *v, *l)));
         let source = source(self.catalog, app, &config.effective, repos)?;
         let mut values_files = Vec::new();
+        let mut values_levels = Vec::new();
         if source.kind.as_deref() == Some("helm") {
             for dir in dirs {
-                if is_file(&dir.root.join(&dir.dir).join("values.yaml"))? {
+                let path = dir.root.join(&dir.dir).join("values.yaml");
+                if is_file(&path)? {
+                    values_levels.push((file(dir, "values.yaml"), dir.level, values_level(&path)?));
                     values_files.push(LevelFile {
                         level: dir.level,
                         path: file(dir, "values.yaml"),
@@ -259,6 +267,7 @@ impl Walk<'_> {
                 }
             }
         }
+        let values = resolve(values_levels.iter().map(|(f, v, l)| (f.as_str(), *v, l)));
         let mut documentation = Vec::new();
         for level in [
             Level::Catalogue,
@@ -291,6 +300,8 @@ impl Walk<'_> {
         } else {
             Vec::new()
         };
+        let extra_manifest_objects = manifest_objects(self.catalog, &extra_manifests)?;
+        let manifest_objects = manifest_objects(self.platform, &manifests)?;
         let id = format!("{cluster}/{env}/{app}/{instance}");
         debug!(%id, "instance resolved");
         Ok(Pending {
@@ -305,8 +316,11 @@ impl Walk<'_> {
                 config: resolved(config)?,
                 bindings: BTreeMap::from([("argocd".to_owned(), resolved(argocd)?)]),
                 values_files,
+                values: resolved(values)?,
                 extra_manifests,
+                extra_manifest_objects,
                 manifests,
+                manifest_objects,
                 documentation,
                 dependencies: Vec::new(),
                 dependents: Vec::new(),
@@ -487,6 +501,38 @@ pub(crate) fn kind_by_content(dir: &Path) -> Result<&'static str> {
             .is_some_and(|ext| ext == "jsonnet");
     }
     Ok(if jsonnet { "jsonnet" } else { "manifests" })
+}
+
+/// A Helm values file as a level of the merge. Helm merges values files the
+/// way the level files merge: mappings key by key, a list or a scalar
+/// replaced whole, a null removing the key.
+fn values_level(path: &Path) -> Result<ConfigLevel> {
+    Ok(match load(path)? {
+        Loaded::Value(Value::Mapping(mapping)) => ConfigLevel::Override(mapping),
+        Loaded::Value(Value::Null) | Loaded::Missing => ConfigLevel::nothing(),
+        Loaded::Value(_) | Loaded::Unparsable(_) => {
+            warn!(path = %path.display(), "values file is not a mapping, its values are left out");
+            ConfigLevel::nothing()
+        }
+    })
+}
+
+/// The Kubernetes objects the manifests `files` of `root` declare.
+fn manifest_objects(root: &Path, files: &[String]) -> Result<Vec<ManifestObject>> {
+    let mut objects = Vec::new();
+    for file in files {
+        let path = root.join(file);
+        let text = fs::read_to_string(&path).with_context(|| unreadable(&path))?;
+        match from_yaml(&text, file) {
+            Ok(found) => objects.extend(found.into_iter().map(|object| ManifestObject {
+                file: file.clone(),
+                kind: object.kind,
+                name: object.name,
+            })),
+            Err(error) => warn!(%file, "{error:#}, its objects are left out"),
+        }
+    }
+    Ok(objects)
 }
 
 /// Fills `dependencies` for the instances of one env on one cluster
