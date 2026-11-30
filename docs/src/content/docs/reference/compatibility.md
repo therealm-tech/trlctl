@@ -11,6 +11,7 @@ The version of the specification each stable release of `trlctl` implements.
 
 | trlctl | THEREALM GitOps layout |
 | --- | --- |
+| 1.2.0 | 2.0 |
 | 1.0.1 | 1.0 |
 | 1.0.0 | 1.0 |
 | 0.3.0 | none: predates the versioning of the specification |
