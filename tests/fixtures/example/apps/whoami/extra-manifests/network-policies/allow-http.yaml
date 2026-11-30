@@ -10,7 +10,9 @@ spec:
     - Ingress
   ingress:
     - from:
-        - namespaceSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              example.com/ingress: "true"
       ports:
         - protocol: TCP
           port: http

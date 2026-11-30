@@ -7,7 +7,8 @@
    project.
 3. Put what every instance needs and the source does not render, such as
    its NetworkPolicies, under `apps/<app>/extra-manifests/`: plain
-   manifests, deployed alongside the source, in each instance's namespace.
+   manifests, deployed alongside the source. One that carries no namespace
+   lands in the namespace of each instance.
 4. Describe it in `apps/<app>/README.md`, without anything specific to an env
    or a cluster: the catalogue is shared by every cluster.
 5. Deploy it by creating
