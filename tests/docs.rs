@@ -268,7 +268,7 @@ fn prints_the_model_as_json() {
     assert!(output.status.success());
     let model: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(model["schemaVersion"], 1);
-    assert_eq!(model["specVersion"], "1.0");
+    assert_eq!(model["specVersion"], "2.0");
 }
 
 #[test]
