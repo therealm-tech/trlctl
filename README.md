@@ -7,8 +7,8 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/therealm-tech/trlctl/badge)](https://scorecard.dev/viewer/?uri=github.com/therealm-tech/trlctl)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17223/badge)](https://www.bestpractices.dev/projects/17223)
 
-`trlctl`, the THEREALM Layout Controller, scaffolds, validates and
-documents Git repositories that follow the THEREALM GitOps layout.
+`trlctl`, the THEREALM Layout Controller, scaffolds, validates, documents
+and renders Git repositories that follow the THEREALM GitOps layout.
 
 Built and maintained by [THEREALM](https://therealm.tech).
 
@@ -23,6 +23,10 @@ It implements the specification's core and its Argo CD binding, whose
 - `trlctl init` creates a layout's skeleton, with a cluster's `cluster.yaml`;
 - `trlctl validate` checks a layout against every rule of the specification
   that can be checked on files, and warns about what Argo CD would fail on;
+- `trlctl render` writes the Kubernetes objects every instance deploys, one
+  file per object, rendered by the `helm`, `kustomize` and `jsonnet` Argo CD
+  runs, so a pull request can be diffed, scanned and inventoried before it
+  reaches a cluster;
 - `trlctl docs export` prints the resolved layout as JSON, for documentation
   templates: every instance with its effective configuration, where each value
   comes from, the plain manifests it deploys, its dependencies, and the
@@ -33,8 +37,9 @@ It implements the specification's core and its Argo CD binding, whose
   on every run, and `trlctl docs serve` serves it, rendering the layout again
   on every change.
 
-It works offline, on local checkouts: it does not render Argo CD objects, talk
-to a cluster, or fetch the repositories a `cluster.yaml` names. See
+It works on local checkouts and does not talk to Argo CD or a cluster.
+Every command but `render` works offline; `render` fetches the charts and Git
+sources the layout names, with the credentials Helm and Git already hold. See
 [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the reasoning behind it.
 
 ## The need
@@ -65,7 +70,9 @@ repository's `origin` remote.
 
 - macOS or Linux, on arm64 or x86-64;
 - Git, optional: `trlctl init` reads the repository's `origin` remote with
-  it, and `trlctl validate` checks `repo.platform` against the checkout.
+  it, and `trlctl validate` checks `repo.platform` against the checkout;
+- for `trlctl render` only: Helm, Kustomize and go-jsonnet's `jsonnet`, the
+  versions your Argo CD runs, and Git for the sources with a `url`.
 
 ### Installation
 
@@ -94,6 +101,13 @@ trlctl validate
 
 Every finding names the file at fault and the section of the specification it
 breaks, and `trlctl` exits with `1` when there is one.
+
+Write what every instance deploys into `manifests/`, then compare the
+renders of two revisions with `diff -r`:
+
+```sh
+trlctl render --out manifests
+```
 
 ## Documentation
 

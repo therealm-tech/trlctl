@@ -2,7 +2,7 @@
 title: Export the layout
 description: Print the resolved layout as JSON with trlctl docs export.
 sidebar:
-  order: 4
+  order: 5
 ---
 
 `trlctl docs export` prints the resolved layout as one JSON document: what a

@@ -2,15 +2,20 @@
 
 ## Overview
 
-`trlctl` is a one-shot command-line tool with two commands, both run on local
-checkouts of a layout that follows the
+`trlctl` is a one-shot command-line tool run on local checkouts of a layout
+that follows the
 [THEREALM GitOps layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md),
 of which it implements the core and the Argo CD binding:
 `init` writes a layout's skeleton, `validate` reads a layout and reports what
-breaks the specification. It works offline and holds no state between runs. It
-does not render the layout into Argo CD objects, talk to Argo CD or a cluster,
-or fetch the repositories a `cluster.yaml` names. The commands and their flags
-are in the [documentation](https://trlctl.therealm.tech).
+breaks the specification, the `docs` commands document it, and `render`
+writes the Kubernetes objects each instance deploys. Every command but
+`render` works offline and holds no state between runs. `render` runs `helm`,
+`kustomize`, `jsonnet` and `git`, fetches the charts and Git sources the
+layout names, and keeps them in a cache
+([ADR 0001](docs/adr/0001-render-with-the-deploying-tools-and-fetch-sources.md)).
+trlctl does not talk to Argo CD or a cluster, nor fetch the repositories a
+`cluster.yaml` names. The commands and their flags are in the
+[documentation](https://trlctl.therealm.tech).
 
 ```mermaid
 flowchart LR
@@ -25,8 +30,16 @@ flowchart LR
     urls["urls<br/>src/urls.rs"]
     names["names<br/>src/names.rs"]
     git["git<br/>src/git.rs"]
+    export["docs/export<br/>src/docs/export.rs"]
+    render["render<br/>src/render.rs"]
+    cache["render/cache<br/>src/render/cache.rs"]
+    tools["render/tools<br/>src/render/tools.rs"]
+    output["output<br/>src/output.rs"]
   end
   gitbin["git binary"]
+  renderers["helm, kustomize, jsonnet binaries"]
+  remote["chart repositories, OCI registries, Git forges"]
+  cachedir[("cache directory")]
   main -->|"init::run(options, prompt)"| init
   main -->|"validate(catalog, platform)"| validate
   init -->|"origin URL"| git
@@ -43,7 +56,22 @@ flowchart LR
   validate -->|"toplevel, origin URL"| git
   config -->|"is_git_url"| urls
   git -->|"subprocess, git -C dir"| gitbin
+  main -->|"render(catalog, platform, options, Binaries)"| render
+  render -->|"export: instances, sources, values files"| export
+  export -->|"validate"| validate
+  render -->|"chart, git tree"| cache
+  cache -->|"helm pull, git fetch"| tools
+  cache -->|"charts, commits"| cachedir
+  render -->|"helm template, kustomize build, jsonnet"| tools
+  render -->|"check, one file per object"| output
+  tools -->|"subprocess"| renderers
+  tools -->|"subprocess"| gitbin
+  renderers -->|"pull, remote bases"| remote
+  gitbin -->|"fetch"| remote
 ```
+
+The `docs` commands are left out of the diagram but for `export`, which
+`render` reads its instances from.
 
 The crate is a library ([`src/lib.rs`](src/lib.rs)) and a binary
 ([`src/main.rs`](src/main.rs)) on top of it, so the integration tests call
@@ -129,11 +157,29 @@ they test.
   debounced watcher on the layout roots and the template directory, which
   calls back on every change outside the output directory until `SIGINT` or
   `SIGTERM`.
+- **[`src/render.rs`](src/render.rs)** — `render`: it takes the instances of
+  `docs export`, renders the source of each by its type (§8.3) and reads the
+  plain manifests of its `manifests/`, and returns, per instance, the objects
+  it deploys, which another module can read without writing them. `write`
+  puts one file per object under `<out>/<cluster>/<env>/<app>/<instance>/`.
+  [`src/render/objects.rs`](src/render/objects.rs) reads the YAML documents
+  and the JSON the binaries print into objects, and names their files.
+- **[`src/render/tools.rs`](src/render/tools.rs)** — the `Tools` trait, one
+  method per command `render` runs, and `Binaries`, which runs `helm`,
+  `kustomize`, `jsonnet` and `git` from the `PATH`. The tests replace it with
+  a mock where a binary would need the network.
+- **[`src/render/cache.rs`](src/render/cache.rs)** — the cache of the charts
+  and Git sources `render` fetches: a chart under its repository, name and
+  version, a Git source under its repository and commit.
+- **[`src/output.rs`](src/output.rs)** — the output directory `docs render`
+  and `render` write into: which one they refuse, emptying it under
+  `--clean`, and writing a file in it.
 - **[`src/urls.rs`](src/urls.rs)** — URL forms: a Git repository URL, a Helm
   chart repository or OCI registry, the `https://` form of a remote, and the
   normalised form two URLs of one repository share.
 - **[`src/names.rs`](src/names.rs)** — the lowercase DNS label every app, env,
-  cluster and instance name must be (§5).
+  cluster and instance name must be (§5), and the shortening of a name past
+  53 characters (§8.4).
 - **[`src/git.rs`](src/git.rs)** — two read-only queries, the `origin` URL and
   the top-level directory of the checkout holding a directory, through the
   `git` binary. Any failure, `git` missing included, is an absent answer.
@@ -252,6 +298,38 @@ The `markdown` filter rewrites a link of an embedded document by resolving it
 in the layout, finding where that file landed, and linking there from the
 current page; a link to a file outside the documentation stays as it is.
 
+### `render`
+
+`render` checks the output directory first, as `docs render` does, then runs
+`docs export`, so a layout with a violation renders nothing. For each
+instance, in the order of their ids, it renders the source:
+
+- a chart with `chart` is pulled into the cache, then rendered like a chart
+  of the repo catalogue;
+- a chart of the repo catalogue is rendered with `helm template`, the
+  `values.yaml` of the levels that have one in order, catalogue first, the
+  release name of the Argo CD binding, the effective `namespace`, or
+  `default` without one, and the CRDs. A chart whose `Chart.yaml` lists
+  dependencies is first copied, with its app directory, out of the
+  checkout, where `helm dependency build` fetches them;
+- a source with `path` and `url` is fetched into the cache at its revision,
+  and its directory is Kustomize, Jsonnet or plain manifests by its content;
+- a Kustomize directory is rendered with `kustomize build`;
+- in a Jsonnet directory, each `*.jsonnet` file directly in it is evaluated
+  with `jsonnet`, with `apps/<app>/jsonnet/` and `lib/` on the library search
+  path for a source `apps/<app>/jsonnet`, and the `.yaml` files beside them
+  are read as plain manifests;
+- a plain-manifests directory is the `.yaml` files directly in it.
+
+The `.yaml` files of the instance's `manifests/` are added to the source's
+objects. Every YAML document, and every element of a JSON array, is an
+object; a `List` contributes its items and an empty document nothing. An
+object without `kind`, `apiVersion` or `metadata.name` fails the instance,
+and so does one that two files or documents of the instance declare.
+
+`write` then writes every object of every instance, keys sorted, to a file
+named after its kind, group, namespace and name.
+
 ## Design decisions
 
 **Errors and warnings.** An error is a rule of the specification broken, and
@@ -289,9 +367,47 @@ designate the same repository. A `repo.platform.url` that differs from
 `origin`. A `repo.platform.path` that differs from the layout root is an error:
 the path inside the repository is the same in every clone.
 
-**Offline only.** `validate` reads nothing but the two checkouts, so it is
-deterministic, needs no credentials and runs anywhere a pull request runs. The
-price is in [Limitations](#limitations).
+**Offline, but for `render`.** `validate` and the `docs` commands read nothing
+but the two checkouts, so they are deterministic, need no credentials and run
+anywhere a pull request runs. The price is in [Limitations](#limitations).
+`render` reads what a source names wherever it lives, since the objects of an
+instance exist nowhere else before Argo CD renders them
+([ADR 0001](docs/adr/0001-render-with-the-deploying-tools-and-fetch-sources.md)).
+
+**The deploying system's binaries, run as subprocesses.** `render` runs the
+`helm`, `kustomize` and `jsonnet` Argo CD runs, so its output is what they
+render rather than what a reimplementation would. Each fetches with its own
+configuration: `helm` with `helm registry login` and its repository
+configuration, `git` with its credential helpers and `insteadOf` rewrites,
+`kustomize` for its remote bases. The URLs trlctl passes have their
+credentials removed, so it never reads nor logs a secret.
+
+**Argo CD's choices, from the binding.** The layout leaves the Helm release
+name and the cluster's capabilities to the deploying system (§8.4). `render`
+takes the release name the Argo CD binding gives a chart, the app's name
+shortened as §8.4 says, and the namespace Argo CD's repository server passes
+Helm, `default` when the instance has none. The capabilities come from
+`--kube-version` and `--api-versions`, since trlctl does not talk to the
+cluster; `lookup` returns nothing, as under `helm template`.
+
+**A cache that never serves a moving revision.** A chart version is pulled
+once: repositories treat a published version as immutable. A Git revision is
+fetched on every run, since a branch or a tag may move, and resolved to its
+commit, whose files are checked out once; a revision that is already a full
+commit the cache holds is read without fetching. A fetch lands in a
+temporary directory and is renamed into place, so an interrupted run leaves
+nothing half-written.
+
+**One file per object, named by identity.** `<kind>[.<group>]_[<namespace>_]<name>.yaml`,
+with any character a file name may not portably hold, `_` included, escaped
+as `%XX`: two objects share a file only when they are the same object, which
+is how a duplicate is caught. Keys are sorted and comments dropped, so two
+renders of the same inputs are byte-identical and a diff shows only what
+changed. An object keeps the namespace it carries: whether a kind is
+namespaced is known to the cluster only, so the instance's namespace is not
+written into objects that have none, and is given beside them to the code
+that reads the objects.
+
 
 **`docs export` refuses a layout with a violation.** The model of a broken
 layout has no defined meaning: an instance of an app missing from the
@@ -392,6 +508,10 @@ path cannot tell apart from nesting; RFC 6901 escapes them.
 ## Invariants
 
 - **`validate` never writes**, to the layouts or anywhere else.
+- **`render` writes only under `--out` and its cache directory**, never into
+  a checkout: a chart whose dependencies it builds is copied out first.
+- **trlctl never reads a credential**: the URLs it passes to `helm` and `git`
+  have none, and those binaries authenticate on their own.
 - **`init` writes only under `--dir`**, resolves and checks every value before
   its first write, and refuses to overwrite an existing `cluster.yaml` without
   `--force`. A directory that already holds files gets no `.gitkeep`.
@@ -409,7 +529,17 @@ path cannot tell apart from nesting; RFC 6901 escapes them.
   design, so a cluster pinned to another revision is checked against the files
   at hand.
 - **The content of `values.yaml` files is not analysed**: only where they sit.
-- **Sources with a `url` are not checked**: the chart, the repository or the
-  path they designate lives outside the checkouts, and `trlctl` does not fetch.
-- **Nothing is rendered**, so an error Helm, Kustomize or Jsonnet would raise
-  while rendering a source that passes the checks is out of reach.
+- **`validate` does not check sources with a `url`**: the chart, the
+  repository or the path they designate lives outside the checkouts.
+  `render` fetches them, and fails on what Helm, Kustomize or Jsonnet would
+  fail on.
+- **`render` reads the catalogue from the `--catalog` checkout too**, not at
+  each cluster's `repo.catalog.revision`.
+- **`render` sees no cluster**: its capabilities are the flags', `lookup`
+  returns nothing, and a chart that inspects the cluster renders as it would
+  for an empty one.
+- **`render` reproduces Argo CD's defaults only**: Kustomize build options,
+  Helm parameters or a release name an Argo CD installation configures
+  differently are not read.
+- **Kustomize remote bases are not cached**: `kustomize` fetches them on
+  every run.

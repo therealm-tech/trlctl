@@ -11,8 +11,9 @@ explains how the code fits together and why.
 Install [mise](https://mise.jdx.dev/installing-mise.html), which installs
 every other tool at the version pinned in [`mise.toml`](mise.toml): the Rust
 toolchain, Node.js for the documentation site, pre-commit, Task, Trivy,
-cargo-llvm-cov, and what the hooks and the release script call.
-You also need **Git**, used by `trlctl init` and by the tests.
+cargo-llvm-cov, Helm, Kustomize and go-jsonnet, which `trlctl render` and its
+tests run, and what the hooks and the release script call.
+You also need **Git**, used by `trlctl init`, `trlctl render` and the tests.
 
 Then, from a fresh clone:
 
@@ -61,6 +62,15 @@ task test -- --test validate rejects_a_revision_without_url
   including temporary Git repositories with an `origin` remote.
 - **`tests/docs.rs`** runs `docs export` on the same fixture and asserts what
   the model holds.
+- **`tests/manifests.rs`** runs `trlctl render`: on the fixture, twice, to
+  check that both renders are byte-identical, and on small layouts written
+  by each test, one per source type, for chart dependencies, duplicate
+  objects, the output directory, and a Git source served from a local
+  repository through Git's `url.<base>.insteadOf`, from the cache once that
+  repository is gone. The unit tests of
+  [`src/render/cache.rs`](src/render/cache.rs) check the chart cache with a
+  mock of the binaries.
+- **`tests/common/`** holds the helpers the integration tests share.
 - **`tests/render.rs`** renders the fixture with each preset and with
   template directories, and asserts the pages, their links and the copied
   files. A change to a preset under `src/docs/presets/` comes with an
@@ -81,7 +91,9 @@ Regenerate it after changing the model, and raise `SCHEMA_VERSION` in
 task schema
 ```
 
-No test needs a network, a container runtime or a cluster.
+No test needs a container runtime or a cluster. One needs a network:
+rendering the fixture in `tests/manifests.rs` pulls the `argo-cd` chart from
+ghcr.io and the Kustomize remote base of `katib` from GitHub.
 
 The suite with its line and region coverage, and the
 [documentation site's](#writing-the-documentation) tests with theirs, which
