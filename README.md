@@ -25,7 +25,8 @@ It implements the specification's core and its Argo CD binding, whose
   that can be checked on files, and warns about what Argo CD would fail on;
 - `trlctl docs export` prints the resolved layout as JSON, for documentation
   templates: every instance with its effective configuration, where each value
-  comes from, its dependencies, and the documentation files of every level;
+  comes from, the plain manifests it deploys, its dependencies, and the
+  documentation files of every level;
 - `trlctl docs render` turns it into a documentation site: Markdown to browse
   on GitHub, pages for Starlight, or your own templates;
 - `trlctl docs site` creates a Starlight site that renders the layout's pages

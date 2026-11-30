@@ -932,6 +932,7 @@ fn environment(sources: &Sources, site: &Arc<Site>, json: &Value) -> Result<Envi
         },
     );
     let instances = Arc::new(json.get("instances").cloned().unwrap_or_default());
+    let apps = Arc::new(json.pointer("/catalog/apps").cloned().unwrap_or_default());
     env.add_function("levels", move |id: String| -> Result<Template, Error> {
         let instance = instances.get(&id).ok_or_else(|| {
             Error::new(
@@ -939,7 +940,12 @@ fn environment(sources: &Sources, site: &Arc<Site>, json: &Value) -> Result<Envi
                 format!("no instance named {id:?}"),
             )
         })?;
-        Ok(Template::from(Serde(levels(instance))))
+        let app = instance
+            .get("app")
+            .and_then(Value::as_str)
+            .and_then(|app| apps.get(app))
+            .unwrap_or(&Value::Null);
+        Ok(Template::from(Serde(levels(instance, app))))
     });
     env.add_filter("node_id", |id: String| -> String {
         id.chars()

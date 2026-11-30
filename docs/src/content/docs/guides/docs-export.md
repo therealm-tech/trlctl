@@ -28,8 +28,11 @@ holds:
 
 - each instance's source, effective `app.yaml` and `argocd.yaml`
   configuration, with the level file every value comes from as a JSON Pointer,
-  its Helm values files and plain manifests, the instances it depends on and
-  those depending on it;
+  its Helm values files, the extra manifests of its app it deploys and the
+  plain manifests of its `manifests/`, the instances it depends on and those
+  depending on it;
+- each app's extra manifests, which every instance deploys unless its
+  effective configuration sets `extraManifests` to `false`;
 - the documentation files of every place the specification lets one
   document, with the content of each Markdown document, and the other files of
   `docs/` they reference;

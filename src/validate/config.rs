@@ -195,6 +195,17 @@ pub(super) fn check_non_empty_strings(
 fn check_app_fields(app: &Mapping, file: &str, out: &mut Findings) {
     check_strings(app, &STRING_FIELDS, "§8.1", file, out);
     check_mapping(app, "dependencies", "§8.1", file, out);
+    match app.get("extraManifests") {
+        None | Some(Value::Null | Value::Bool(_)) => {}
+        Some(other) => out.push(
+            file,
+            "§8.1",
+            format!(
+                "`extraManifests` must be a YAML boolean, `true` or `false`, found {}",
+                kind(other)
+            ),
+        ),
+    }
     if let Some(Value::Mapping(entries)) = app.get("dependencies") {
         check_dependency_types(entries, file, out);
     }

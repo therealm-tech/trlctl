@@ -1,2 +1,3 @@
 app:
   namespace: whoami-dev
+  extraManifests: false

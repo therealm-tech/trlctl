@@ -1,6 +1,7 @@
 pub(crate) mod argocd;
 pub(crate) mod config;
 pub(crate) mod dependencies;
+pub(crate) mod manifests;
 pub(crate) mod source;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +25,8 @@ use config::{
     config_level, effective, is_set, load,
 };
 use dependencies::{Declared, Instance};
-use source::{KUSTOMIZATION_FILES, check_catalogue_source};
+use manifests::EXTRA_MANIFESTS;
+use source::check_catalogue_source;
 
 /// The files of a level, warned about where no level reads them.
 const LEVEL_FILE_NAMES: [&str; 3] = [APP.file_name, "values.yaml", ARGOCD.file_name];
@@ -126,6 +128,13 @@ fn load_catalogue(catalog: &Path, out: &mut Findings) -> Result<BTreeMap<String,
         let file = relative(catalog, &path);
         check_name(&name, &format!("apps/{name}/"), out);
         let files = level_files(catalog, &dir, out)?;
+        manifests::check_directory(
+            catalog,
+            &dir.join(EXTRA_MANIFESTS),
+            "§6.8",
+            "an app's `extra-manifests/`",
+            out,
+        )?;
         let own = effective([&files.app]);
         let sources = ["chart", "path"].iter().filter(|f| is_set(&own, f)).count();
         if sources != 1 {
@@ -372,7 +381,13 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
             let file = relative(level.platform, &path);
             existing.insert((app.clone(), instance.clone()));
             let own = level_files(level.platform, &dir, out)?;
-            check_instance_manifests(level.platform, &dir.join("manifests"), out)?;
+            manifests::check_directory(
+                level.platform,
+                &dir.join("manifests"),
+                "§7.3",
+                "an instance's `manifests/`",
+                out,
+            )?;
             let Some(catalogue) = level.apps.get(&app) else {
                 out.push(
                     &file,
@@ -403,6 +418,14 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
             dependencies::check_null_entries(&levels, out);
             let config = effective(levels.iter().map(|(_, l)| *l));
             check_effective(level.catalog, &app, &config, &file, out)?;
+            let deployed = manifests::Instance {
+                catalog: level.catalog,
+                platform: level.platform,
+                app: &app,
+                dir: &dir,
+                effective: &config,
+            };
+            manifests::check_conflicts(&deployed, out)?;
             declared.push(Declared {
                 instance: (app.clone(), instance.clone()),
                 entries: dependencies::entries(&config),
@@ -543,28 +566,6 @@ fn check_effective(
         }
         if let Some(path) = text("path") {
             check_catalogue_source(catalog, app, path, file, out)?;
-        }
-    }
-    Ok(())
-}
-
-fn check_instance_manifests(platform: &Path, dir: &Path, out: &mut Findings) -> Result<()> {
-    if !is_dir(dir)? {
-        return Ok(());
-    }
-    for entry in entries(dir)? {
-        let path = entry.path();
-        if is_dir(&path)? {
-            check_instance_manifests(platform, &path, out)?;
-        } else if path
-            .file_name()
-            .is_some_and(|name| KUSTOMIZATION_FILES.iter().any(|k| name == *k))
-        {
-            out.push(
-                &relative(platform, &path),
-                "§7.3",
-                "an instance's `manifests/` holds plain manifests and must not contain a kustomization file",
-            );
         }
     }
     Ok(())

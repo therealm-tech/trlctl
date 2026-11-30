@@ -2,7 +2,7 @@
     `layout.css` styles. No blank line may end up inside a block: it would end
     the HTML there. -#}
 {% set BINDINGS = {"argocd": "Argo CD"} %}
-{% set SETTINGS = {"/chart": "Chart", "/namespace": "Namespace", "/url": "Repository", "/path": "Path"} %}
+{% set SETTINGS = {"/chart": "Chart", "/namespace": "Namespace", "/url": "Repository", "/path": "Path", "/extraManifests": "Extra manifests"} %}
 {% set LEVELS = {"catalogue": "catalogue", "env": "env", "clusterApp": "cluster", "instance": "instance"} %}
 
 {#- Text for HTML: minijinja's `escape` also encodes `/`, which leaves paths
@@ -113,25 +113,28 @@
 </table>
 {%- endmacro %}
 
-{#- The plain manifests, grouped by kind: the directory under `manifests/` each sits in. -#}
-{% macro manifests(id, instance) -%}
-{% set base = (levels(id) | last).dir ~ "manifests/" -%}
+{#- The plain manifests `files` of the directory `base`, grouped by kind: the
+    directory under `base` each sits in. -#}
+{% macro manifests(cluster, role, base, files) -%}
 {% set ns = namespace(kinds=[]) -%}
-{% for path in instance.manifests %}{% set rel = path[base | length:] %}{% set kind = (rel | split("/") | first) if "/" in rel else "" %}{% if kind not in ns.kinds %}{% set ns.kinds = ns.kinds + [kind] %}{% endif %}{% endfor -%}
+{% for path in files %}{% set rel = path[base | length:] %}{% set kind = (rel | split("/") | first) if "/" in rel else "" %}{% if kind not in ns.kinds %}{% set ns.kinds = ns.kinds + [kind] %}{% endif %}{% endfor -%}
 <table class="tl-manifests">
 <thead><tr><th>Kind</th><th>File</th></tr></thead>
 <tbody>
 {% for kind in ns.kinds %}
 {% set prefix = base ~ kind ~ "/" if kind else base %}
 {% set group = namespace(files=[]) %}
-{% for path in instance.manifests %}{% set rel = path[prefix | length:] %}{% if path is startingwith(prefix) and (kind or "/" not in rel) %}{% set group.files = group.files + [path] %}{% endif %}{% endfor %}
+{% for path in files %}{% set rel = path[prefix | length:] %}{% if path is startingwith(prefix) and (kind or "/" not in rel) %}{% set group.files = group.files + [path] %}{% endif %}{% endfor %}
 {% for path in group.files %}
-<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.files | length }}">{{ kind or "—" }}</td>{% endif %}<td>{{ source(instance.cluster, "platform", path, path[prefix | length:]) }}</td></tr>
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.files | length }}">{{ kind or "—" }}</td>{% endif %}<td>{{ source(cluster, role, path, path[prefix | length:]) }}</td></tr>
 {% endfor %}
 {% endfor %}
 </tbody>
 </table>
 {%- endmacro %}
+
+{#- Whether the instance leaves out the extra manifests of its app. -#}
+{% macro opts_out(instance) %}{{ "yes" if instance.config.effective.extraManifests is false else "" }}{% endmacro %}
 
 {#- Everything about one instance: configuration, settings, manifests, the
     READMEs below the catalogue's, dependencies. -#}
@@ -146,13 +149,29 @@
 
 {{ settings(id, instance) }}
 {% endif %}
+{% set extra = all[0].dir ~ "extra-manifests/" %}
+{% if instance.extraManifests %}
+
+## Extra manifests
+
+Deployed by every instance of the app, from {{ source(instance.cluster, "catalog", extra, extra) }}
+
+{{ manifests(instance.cluster, "catalog", extra, instance.extraManifests) }}
+{% elif opts_out(instance) %}
+{% set step = instance.config.history["/extraManifests"] | last %}
+{% set level = all | selectattr("level", "eq", step.level) | first %}
+
+## Extra manifests
+
+Not deployed: {{ chip(step.level, level.name, step.level) }} {{ source(instance.cluster, level.role, step.file, basename(step.file)) }} sets <code>extraManifests</code> to <code>false</code>.
+{% endif %}
 {% if instance.manifests %}
 
 ## Plain manifests
 
 {{ source(instance.cluster, "platform", all[3].dir ~ "manifests/", all[3].dir ~ "manifests/") }}
 
-{{ manifests(id, instance) }}
+{{ manifests(instance.cluster, "platform", all[3].dir ~ "manifests/", instance.manifests) }}
 {% endif %}
 {% for level in instance.documentation if level.level != "catalogue" and level.documentation.readme %}
 {% if loop.first %}

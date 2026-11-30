@@ -16,10 +16,10 @@ use crate::SPEC_VERSION;
 use crate::urls::without_credentials;
 use crate::validate::config::{ConfigLevel, Loaded, Resolution, load, resolve};
 use crate::validate::dependencies::{self, Entry};
+use crate::validate::manifests::{EXTRA_MANIFESTS, deploys_extra_manifests, yaml_files};
 use crate::validate::source::KUSTOMIZATION_FILES;
 use crate::validate::{
-    Finding, Findings, LevelFiles, entries, is_dir, is_file, level_files, relative, subdirectories,
-    validate,
+    Finding, Findings, LevelFiles, entries, is_file, level_files, subdirectories, validate,
 };
 
 /// The layout breaks the specification, so it has no model.
@@ -217,11 +217,12 @@ impl Walk<'_> {
                 .filter(|(_, i)| &i.app == app)
                 .map(|(id, _)| id.clone())
                 .collect();
-            let documentation = place(self.catalog, &self.catalog.join("apps").join(app))?;
+            let dir = self.catalog.join("apps").join(app);
             apps.insert(
                 app.clone(),
                 CatalogApp {
-                    documentation,
+                    documentation: place(self.catalog, &dir)?,
+                    extra_manifests: yaml_files(self.catalog, &dir.join(EXTRA_MANIFESTS))?,
                     instances: ids,
                 },
             );
@@ -284,6 +285,12 @@ impl Walk<'_> {
             self.platform,
             &self.platform.join(&instance_dir).join("manifests"),
         )?;
+        let extra_manifests = if deploys_extra_manifests(&config.effective) {
+            let dir = self.catalog.join("apps").join(app).join(EXTRA_MANIFESTS);
+            yaml_files(self.catalog, &dir)?
+        } else {
+            Vec::new()
+        };
         let id = format!("{cluster}/{env}/{app}/{instance}");
         debug!(%id, "instance resolved");
         Ok(Pending {
@@ -298,6 +305,7 @@ impl Walk<'_> {
                 config: resolved(config)?,
                 bindings: BTreeMap::from([("argocd".to_owned(), resolved(argocd)?)]),
                 values_files,
+                extra_manifests,
                 manifests,
                 documentation,
                 dependencies: Vec::new(),
@@ -474,24 +482,6 @@ fn catalogue_kind(catalog: &Path, app: &str, path: &str) -> Result<&'static str>
             .is_some_and(|ext| ext == "jsonnet");
     }
     Ok(if jsonnet { "jsonnet" } else { "manifests" })
-}
-
-/// The `.yaml` files at any depth under `dir`, relative to `root`.
-fn yaml_files(root: &Path, dir: &Path) -> Result<Vec<String>> {
-    let mut files = Vec::new();
-    if !is_dir(dir)? {
-        return Ok(files);
-    }
-    for entry in entries(dir)? {
-        let path = entry.path();
-        if is_dir(&path)? {
-            files.extend(yaml_files(root, &path)?);
-        } else if path.extension().is_some_and(|ext| ext == "yaml") {
-            files.push(relative(root, &path));
-        }
-    }
-    files.sort();
-    Ok(files)
 }
 
 /// Fills `dependencies` for the instances of one env on one cluster

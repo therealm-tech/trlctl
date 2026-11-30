@@ -1350,3 +1350,154 @@ fn checks_the_types_of_dependencies() {
         "`dependencies.katib.instance` must be a string",
     );
 }
+
+const WHOAMI_PROD_MANIFESTS: &str = "clusters/prod-eu-1/envs/prod/apps/whoami/default/manifests";
+const ALLOW_HTTP: &str = "apps/whoami/extra-manifests/network-policies/allow-http.yaml";
+const POLICY: &str =
+    "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-http\n";
+
+#[test]
+fn accepts_extra_manifests_set_to_a_boolean_or_null_at_any_level() {
+    let example = Example::new();
+    example.write(
+        "apps/whoami/app.yaml",
+        "app:\n  path: apps/whoami/charts/whoami\n  namespace: whoami\n  extraManifests: true\n",
+    );
+    example.write(
+        "envs/staging/apps/whoami/app.yaml",
+        "app:\n  namespace: whoami-staging\n  extraManifests: null\n",
+    );
+    example.write(WHOAMI_DEV, "app:\n  extraManifests: false\n");
+    assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn rejects_extra_manifests_that_is_not_a_boolean() {
+    for (value, found) in [
+        ("\"false\"", "a string"),
+        ("no", "a string"),
+        ("0", "a number"),
+        ("[]", "a sequence"),
+    ] {
+        let example = Example::new();
+        example.write(WHOAMI_DEV, &format!("app:\n  extraManifests: {value}\n"));
+        example.assert_finding(
+            WHOAMI_DEV,
+            "§8.1",
+            &format!("`extraManifests` must be a YAML boolean, `true` or `false`, found {found}"),
+        );
+    }
+}
+
+#[test]
+fn rejects_a_kustomization_in_extra_manifests() {
+    let example = Example::new();
+    let file = "apps/whoami/extra-manifests/network-policies/kustomization.yaml";
+    example.write(file, "resources:\n  - allow-http.yaml\n");
+    example.assert_finding(
+        file,
+        "§6.8",
+        "an app's `extra-manifests/` holds plain manifests and must not contain a kustomization file",
+    );
+}
+
+#[test]
+fn warns_about_a_yml_file_in_plain_manifests() {
+    let example = Example::new();
+    let extra = "apps/whoami/extra-manifests/allow-dns.yml";
+    let own = format!("{WHOAMI_PROD_MANIFESTS}/limit-range.yml");
+    example.write(extra, POLICY);
+    example.write(&own, "kind: LimitRange\n");
+    example.assert_warning(
+        extra,
+        Some("§6.8"),
+        "not read: an app's `extra-manifests/` deploys the `.yaml` files only",
+    );
+    example.assert_warning(
+        &own,
+        Some("§7.3"),
+        "not read: an instance's `manifests/` deploys the `.yaml` files only",
+    );
+}
+
+#[test]
+fn rejects_an_instance_manifest_that_an_extra_manifest_declares() {
+    let example = Example::new();
+    let file = format!("{WHOAMI_PROD_MANIFESTS}/network-policy.yaml");
+    example.write(&file, &format!("kind: ConfigMap\n---\n{POLICY}"));
+    example.assert_finding(
+        &file,
+        "§7.3",
+        &format!(
+            "`NetworkPolicy.networking.k8s.io/allow-http` in `whoami` is also declared by the extra manifests, in `{ALLOW_HTTP}`"
+        ),
+    );
+}
+
+#[test]
+fn compares_resources_in_the_namespace_they_land_in() {
+    let example = Example::new();
+    let file = format!("{WHOAMI_PROD_MANIFESTS}/network-policy.yaml");
+    example.write(&file, &format!("{POLICY}  namespace: whoami\n"));
+    example.assert_finding(&file, "§7.3", "is also declared by the extra manifests");
+    example.write(&file, &format!("{POLICY}  namespace: other\n"));
+    assert_eq!(example.findings(), Vec::new());
+    example.write(
+        &file,
+        &POLICY.replace("networking.k8s.io/v1", "example.com/v1"),
+    );
+    assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn leaves_out_the_extra_manifests_of_an_instance_that_opts_out() {
+    let example = Example::new();
+    example.write(
+        "clusters/nonprod-1/envs/dev/apps/whoami/default/manifests/network-policy.yaml",
+        POLICY,
+    );
+    assert_eq!(example.findings(), Vec::new());
+}
+
+#[test]
+fn rejects_an_extra_manifest_that_the_source_declares() {
+    let example = Example::manifests();
+    let source = "apps/team-quotas/manifests/quota.yaml";
+    let extra = "apps/team-quotas/extra-manifests/quota.yaml";
+    let quota = "apiVersion: v1\nkind: ResourceQuota\nmetadata:\n  name: team\n";
+    example.write(source, quota);
+    example.write(extra, quota);
+    example.assert_finding(
+        extra,
+        "§6.8",
+        &format!("`ResourceQuota/team` is also declared by the source, in `{source}`"),
+    );
+}
+
+#[test]
+fn rejects_an_instance_manifest_that_the_source_declares() {
+    let example = Example::manifests();
+    let source = "apps/team-quotas/manifests/quota.yaml";
+    let own = "clusters/prod-eu-1/envs/prod/apps/team-quotas/default/manifests/quota.yaml";
+    let quota = "apiVersion: v1\nkind: ResourceQuota\nmetadata:\n  name: team\n";
+    example.write(source, quota);
+    example.write(own, quota);
+    example.assert_finding(
+        own,
+        "§7.3",
+        &format!("`ResourceQuota/team` is also declared by the source, in `{source}`"),
+    );
+}
+
+#[test]
+fn reads_only_the_yaml_files_directly_in_a_plain_source() {
+    let example = Example::manifests();
+    let quota = "apiVersion: v1\nkind: ResourceQuota\nmetadata:\n  name: team\n";
+    example.write(
+        "apps/team-quotas/manifests/quota.yaml",
+        "kind: LimitRange\n",
+    );
+    example.write("apps/team-quotas/manifests/nested/quota.yaml", quota);
+    example.write("apps/team-quotas/extra-manifests/quota.yaml", quota);
+    assert_eq!(example.findings(), Vec::new());
+}

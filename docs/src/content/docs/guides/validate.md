@@ -41,6 +41,16 @@ clusters/nonprod-1/envs/dev/apps/whoami/default/app.yaml: warning: `apps/whoami/
 In JSON, each finding carries `file`, `severity` (`error` or `warning`),
 `message`, and `section` when it has one.
 
+## Plain manifests
+
+The extra manifests of an app, under `apps/<app>/extra-manifests/`, and the
+plain manifests of an instance's `manifests/` must hold no kustomization file
+and declare no resource twice: neither one that the other declares, for an
+instance that deploys both, nor one that the source declares. `validate`
+renders no chart, Kustomization or Jsonnet, so of the source it compares only
+the `.yaml` files directly in a catalogue `manifests/` or `jsonnet/`. A `.yml`
+file in either directory gets a warning: only `.yaml` files are deployed.
+
 ## Argo CD settings
 
 The Argo CD settings of an instance, `project`, `syncOptions`,

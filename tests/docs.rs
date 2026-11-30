@@ -59,6 +59,29 @@ fn resolves_every_instance_of_the_worked_example() {
 }
 
 #[test]
+fn lists_the_extra_manifests_of_an_app_and_of_the_instances_that_deploy_them() {
+    let (_dir, root) = example();
+    let model = export(&root, &root).unwrap();
+    let policies = [
+        "apps/whoami/extra-manifests/network-policies/allow-http.yaml",
+        "apps/whoami/extra-manifests/network-policies/allow-same-namespace.yaml",
+        "apps/whoami/extra-manifests/network-policies/default-deny-ingress.yaml",
+    ];
+    assert_eq!(model.catalog.apps["whoami"].extra_manifests, policies);
+    assert_eq!(model.instances[WHOAMI_PROD].extra_manifests, policies);
+    let dev = &model.instances["nonprod-1/dev/whoami/default"];
+    assert!(dev.extra_manifests.is_empty());
+    assert_eq!(
+        dev.config
+            .provenance
+            .get("/extraManifests")
+            .map(String::as_str),
+        Some("envs/dev/apps/whoami/app.yaml")
+    );
+    assert!(model.catalog.apps["katib"].extra_manifests.is_empty());
+}
+
+#[test]
 fn chains_the_level_files_that_set_each_value() {
     let (_dir, root) = example();
     let model = export(&root, &root).unwrap();

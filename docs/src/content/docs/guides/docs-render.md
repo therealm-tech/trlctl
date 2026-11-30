@@ -20,10 +20,12 @@ The presets write their pages around apps:
   - for an app with one instance, the instance itself: its configuration,
     the catalogue then the env, cluster and instance levels nested in it,
     each with the files that set something; its settings, each with the chain
-    of files that set it, the last one winning; its plain manifests, by kind;
+    of files that set it, the last one winning; the extra manifests of the app
+    it deploys, or the file that leaves them out; its plain manifests, by kind;
     the `README.md` of the levels below the catalogue; its dependencies;
   - for an app with several, a table of its instances, their version and the
-    files set below the catalogue, then the catalogue level once;
+    files set below the catalogue, then the catalogue level once, and its
+    extra manifests with the instances that leave them out;
 - **an instance's page**, only for an app with several instances: the same as
   the page of an app with one, under a reminder of its app and its other
   instances;
