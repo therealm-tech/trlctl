@@ -507,7 +507,7 @@ fn renders_the_documented_template_example() {
     assert!(index.contains(
         "| [prod-eu-1/prod/whoami/default](clusters/prod-eu-1/envs/prod/apps/whoami/default/index.md) | helm `apps/whoami/charts/whoami` | `catalog-2026.10.0` | whoami | 0 |"
     ));
-    assert!(index.contains("THEREALM GitOps layout\n1.0."));
+    assert!(index.contains("THEREALM GitOps layout\n2.0."));
     let policies =
         site.read("clusters/nonprod-1/envs/dev/apps/team-network-policies/default/index.md");
     assert!(policies.contains("| depends on | [nonprod-1/dev/team-quotas/default]("));

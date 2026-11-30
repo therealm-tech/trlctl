@@ -7,7 +7,7 @@ sidebar:
 
 The version of the specification each stable release of `trlctl` implements.
 `trlctl --version` prints the one the installed binary implements, as in
-`trlctl 1.2.3 (THEREALM GitOps layout 1.0)`.
+`trlctl 1.2.3 (THEREALM GitOps layout 2.0)`.
 
 | trlctl | THEREALM GitOps layout |
 | --- | --- |
