@@ -375,6 +375,34 @@ fn eventually(mut check: impl FnMut() -> bool) -> bool {
 
 #[cfg(unix)]
 #[test]
+fn does_not_render_again_without_a_change() {
+    use std::process::{Command, Stdio};
+
+    let site = Site::new();
+    let mut child = Command::new(assert_cmd::cargo::cargo_bin!("trlctl"))
+        .args(["docs", "render", "--watch", "--catalog"])
+        .arg(&site.root)
+        .arg("--platform")
+        .arg(&site.root)
+        .arg("--out")
+        .arg(site.out())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let index = site.out().join("index.md");
+    assert!(eventually(|| index.exists()), "first render missing");
+    let modified = || fs::metadata(&index).and_then(|m| m.modified()).ok();
+    let first = modified();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let later = modified();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(first, later, "a render triggered another");
+}
+
+#[cfg(unix)]
+#[test]
 fn renders_again_on_changes_and_stops_on_sigterm() {
     use std::process::{Command, Stdio};
 
