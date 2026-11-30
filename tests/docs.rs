@@ -7,25 +7,15 @@ use tempfile::TempDir;
 use trlctl::docs::export::{InvalidLayout, export};
 use trlctl::docs::model::Level;
 
+mod common;
+use common::copy_dir;
+
 /// A temporary copy of the worked example, outside any Git checkout.
 fn example() -> (TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("example");
     copy_dir(Path::new("tests/fixtures/example"), &root);
     (dir, root)
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
 }
 
 const WHOAMI_PROD: &str = "prod-eu-1/prod/whoami/default";

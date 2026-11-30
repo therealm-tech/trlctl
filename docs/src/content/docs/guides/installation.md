@@ -9,7 +9,9 @@ sidebar:
 
 - macOS or Linux, on arm64 or x86-64;
 - Git, optional: `trlctl init` reads the repository's `origin` remote with
-  it, and `trlctl validate` checks `repo.platform` against the checkout.
+  it, and `trlctl validate` checks `repo.platform` against the checkout;
+- for [`trlctl render`](/guides/render/) only: Helm, Kustomize and
+  go-jsonnet's `jsonnet`, and Git for the sources with a `url`.
 
 ## Homebrew
 

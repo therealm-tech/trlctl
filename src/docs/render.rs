@@ -18,6 +18,7 @@ use super::documentation::REFERENCE;
 use super::forge::{Forge, cluster_forges, forges};
 use super::levels::levels;
 use super::model::Export;
+use crate::output::{self, unwritable};
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir, relative, unreadable};
 
@@ -167,7 +168,12 @@ struct Page {
 pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
     let sources = template_sources(&options.templates)?;
     let extensions = extensions(&sources)?;
-    check_out(options)?;
+    output::check(
+        options.out,
+        options.catalog,
+        options.platform,
+        options.clean,
+    )?;
     let mut json = serde_json::to_value(model)?;
     let mut site = Site {
         style: options.link_style,
@@ -187,7 +193,7 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
     let pages = plan_pages(&json, &extensions, planning, &mut site);
     let site = Arc::new(site);
     let env = environment(&sources, &site, &json)?;
-    prepare_out(options)?;
+    output::prepare(options.out, options.clean)?;
     let mut written = Vec::new();
     let model = Template::from(Serde(&json));
     for page in pages {
@@ -203,7 +209,7 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
             None if page.kind == "doc" => passthrough(&page, &site)?,
             None => continue,
         };
-        write(options.out, &page.output, &content)?;
+        output::write(options.out, &page.output, &content)?;
         written.push(PathBuf::from(&page.output));
     }
     for ((role, path), output) in &site.assets {
@@ -349,73 +355,6 @@ fn extensions(sources: &Sources) -> Result<BTreeMap<String, String>> {
         .entry("doc".to_owned())
         .or_insert_with(|| "md".to_owned());
     Ok(extensions)
-}
-
-/// Refuses an `out` that would destroy or feed the layout: one holding a
-/// layout root, or inside a directory the layout reads.
-fn check_out(options: &Options) -> Result<()> {
-    let out = absolute(options.out)?;
-    for root in [options.catalog, options.platform] {
-        let root = absolute(root)?;
-        if root.starts_with(&out) {
-            bail!(
-                "{} holds the layout root {}: render the documentation elsewhere",
-                options.out.display(),
-                root.display()
-            );
-        }
-        for read in ["apps", "lib", "envs", "clusters", "docs"] {
-            if out.starts_with(root.join(read)) {
-                bail!(
-                    "{} is inside {}, which the layout reads: render the documentation elsewhere",
-                    options.out.display(),
-                    root.join(read).display()
-                );
-            }
-        }
-    }
-    if is_dir(options.out)? && !entries(options.out)?.is_empty() && !options.clean {
-        bail!(
-            "{} is not empty: pass --clean to empty it before rendering",
-            options.out.display()
-        );
-    }
-    Ok(())
-}
-
-fn absolute(path: &Path) -> Result<PathBuf> {
-    let path = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    Ok(normalise(&path))
-}
-
-fn prepare_out(options: &Options) -> Result<()> {
-    if options.clean && is_dir(options.out)? {
-        for entry in entries(options.out)? {
-            let path = entry.path();
-            if is_dir(&path)? {
-                fs::remove_dir_all(&path).with_context(|| unwritable(&path))?;
-            } else {
-                fs::remove_file(&path).with_context(|| unwritable(&path))?;
-            }
-        }
-    }
-    fs::create_dir_all(options.out).with_context(|| unwritable(options.out))
-}
-
-fn write(out: &Path, output: &str, content: &str) -> Result<()> {
-    let path = out.join(output);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).with_context(|| unwritable(parent))?;
-    }
-    fs::write(&path, content).with_context(|| unwritable(&path))
-}
-
-fn unwritable(path: &Path) -> String {
-    format!("cannot write {}", path.display())
 }
 
 /// Where a file of the layout lands in the output: the platform as it is,

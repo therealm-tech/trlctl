@@ -36,7 +36,9 @@ regex = "1.13.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serde_yaml_ng = "0.10.0"
+sha2 = "0.11.2"
 signal-hook = "0.4.6"
+tempfile = "3.27.0"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 url = "2.5.8"
@@ -46,7 +48,6 @@ assert_cmd = "2.2.2"
 mockall = "0.15.0"
 predicates = "3.1.4"
 schemars = "1.2.3"
-tempfile = "3.27.0"
 
 [lints.rust]
 unsafe_code = "forbid"

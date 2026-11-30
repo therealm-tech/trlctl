@@ -2,7 +2,7 @@
 title: Create a documentation site
 description: Create a Starlight site that documents a layout with trlctl docs site.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 `trlctl docs site` creates a [Starlight](https://starlight.astro.build) site

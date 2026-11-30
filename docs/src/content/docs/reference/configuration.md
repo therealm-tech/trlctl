@@ -32,7 +32,7 @@ takes precedence over the variable. A boolean variable takes `true` or
 A *prompted* value is asked for when stdin is a terminal; otherwise, without
 its flag or variable, `trlctl init` fails.
 
-## `validate`, `docs export` and `docs render`
+## `validate`, `render`, `docs export` and `docs render`
 
 | Variable | Flag | Default | Description |
 | --- | --- | --- | --- |
@@ -44,6 +44,16 @@ its flag or variable, `trlctl init` fails.
 | Variable | Flag | Default | Description |
 | --- | --- | --- | --- |
 | `TRLCTL_OUTPUT` | `--output` | `human` | Format of the findings: `human` or `json` |
+
+## `render`
+
+| Variable | Flag | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `TRLCTL_RENDER_OUT` | `--out` | yes | — | Directory to write into, as `<cluster>/<env>/<app>/<instance>/`; must be empty unless `--clean` is set |
+| `TRLCTL_RENDER_CLEAN` | `--clean` | no | `false` | Empty the output directory before writing into it |
+| `TRLCTL_CACHE_DIR` | `--cache-dir` | no | `$XDG_CACHE_HOME/trlctl`, else `~/.cache/trlctl` | Directory the charts and Git sources fetched are kept in between runs |
+| `TRLCTL_KUBE_VERSION` | `--kube-version` | no | Helm's | Kubernetes version Helm charts are rendered for, e.g. `1.34.0` |
+| `TRLCTL_API_VERSIONS` | `--api-versions` | no | Helm's | API versions Helm charts see as available besides Helm's, comma-separated, e.g. `monitoring.coreos.com/v1` |
 
 ## `docs render`
 
@@ -81,5 +91,5 @@ its flag or variable, `trlctl init` fails.
 | Status | Meaning |
 | --- | --- |
 | `0` | Success; for `validate`, the layout follows the specification, warnings or not |
-| `1` | `validate`, `docs export` or `docs render` found at least one violation |
-| `2` | Usage error, unreadable file or directory, or `init` refused to write |
+| `1` | `validate`, `render`, `docs export` or `docs render` found at least one violation |
+| `2` | Usage error, unreadable file or directory, `init` refused to write, or `render` could not fetch or render a source |
