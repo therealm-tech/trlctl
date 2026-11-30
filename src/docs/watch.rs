@@ -1,12 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use notify_debouncer_mini::new_debouncer;
-use notify_debouncer_mini::notify::RecursiveMode;
+use notify::{Event, EventKind, RecursiveMode, Watcher};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use tracing::{debug, warn};
 
@@ -38,15 +37,14 @@ pub fn watch(
         signal_hook::flag::register(signal, &STOP).context("cannot handle stop signals")?;
     }
     let (tx, rx) = mpsc::channel();
-    let mut debouncer = new_debouncer(DEBOUNCE, tx).context("cannot watch for changes")?;
+    let mut notifier = notify::recommended_watcher(tx).context("cannot watch for changes")?;
     let mut watched: Vec<PathBuf> = Vec::new();
     for path in paths {
         let path = canonical(path);
         if watched.iter().any(|w| path.starts_with(w)) {
             continue;
         }
-        debouncer
-            .watcher()
+        notifier
             .watch(&path, RecursiveMode::Recursive)
             .with_context(|| format!("cannot watch {}", path.display()))?;
         debug!(path = %path.display(), "watching");
@@ -55,22 +53,44 @@ pub fn watch(
     let ignored: Vec<PathBuf> = ignored.iter().map(|path| canonical(path)).collect();
     while !STOP.load(Ordering::SeqCst) && alive() {
         match rx.recv_timeout(POLL) {
-            Ok(Ok(events)) => {
-                let relevant = |path: &Path| {
-                    let path = canonical(path);
-                    !ignored.iter().any(|dir| path.starts_with(dir))
-                };
-                if events.iter().any(|event| relevant(&event.path)) {
-                    render()?;
-                }
+            Ok(Ok(event)) if changes(&event, &ignored) => {
+                settle(&rx, &ignored);
+                render()?;
             }
             Ok(Err(error)) => warn!(%error, "file watcher error"),
-            Err(RecvTimeoutError::Timeout) => {}
+            Ok(Ok(_)) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
     debug!("watch stopped");
     Ok(())
+}
+
+/// Whether `event` changes a file outside the `ignored` directories. Reads
+/// are not changes: inotify reports every file a render opens, so counting
+/// them would make each render trigger the next.
+fn changes(event: &Event, ignored: &[PathBuf]) -> bool {
+    if matches!(event.kind, EventKind::Access(_)) {
+        return false;
+    }
+    event.paths.iter().any(|path| {
+        let path = canonical(path);
+        !ignored.iter().any(|dir| path.starts_with(dir))
+    })
+}
+
+/// Waits until no change has arrived for [`DEBOUNCE`], dropping the events
+/// that did: an editor's save or a checkout is a burst of changes, rendered
+/// once.
+fn settle(rx: &Receiver<notify::Result<Event>>, ignored: &[PathBuf]) {
+    let mut deadline = Instant::now() + DEBOUNCE;
+    while let Some(wait) = deadline.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(wait) {
+            Ok(Ok(event)) if changes(&event, ignored) => deadline = Instant::now() + DEBOUNCE,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
 }
 
 /// `path` with its symbolic links resolved, as the watcher reports paths;
@@ -82,5 +102,48 @@ fn canonical(path: &Path) -> PathBuf {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(name)) => canonical(parent).join(name),
         _ => path.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind};
+    use notify::{Event, EventKind};
+
+    use super::changes;
+
+    fn event(kind: EventKind, path: &str) -> Event {
+        Event::new(kind).add_path(PathBuf::from(path))
+    }
+
+    #[test]
+    fn a_read_is_not_a_change() {
+        for kind in [
+            AccessKind::Open(AccessMode::Read),
+            AccessKind::Close(AccessMode::Read),
+            AccessKind::Read,
+        ] {
+            assert!(!changes(
+                &event(EventKind::Access(kind), "/layout/README.md"),
+                &[]
+            ));
+        }
+    }
+
+    #[test]
+    fn a_write_outside_the_ignored_directories_is_a_change() {
+        let ignored = [PathBuf::from("/layout/site")];
+        let write = |path| event(EventKind::Modify(ModifyKind::Any), path);
+        assert!(changes(&write("/layout/README.md"), &ignored));
+        assert!(!changes(&write("/layout/site/src/index.md"), &ignored));
+        assert!(changes(
+            &event(
+                EventKind::Create(CreateKind::File),
+                "/layout/apps/a/app.yaml"
+            ),
+            &ignored
+        ));
     }
 }

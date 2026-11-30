@@ -333,7 +333,8 @@ usually fixes it. Only a directory the command rendered into, or was told to
 clean, is emptied again: a first pass on a broken layout must not cost the
 files of a directory that was not empty. `SIGINT` and `SIGTERM` let the
 render under way finish, then exit with `0`. The watcher ignores the output
-directory, which may sit inside a layout root, so a render never triggers
+directory, which may sit inside a layout root, and file reads, which inotify
+reports on Linux for every file a render opens, so a render never triggers
 another.
 
 **`docs serve` around `astro dev`, not instead of it.** `serve` renders the
