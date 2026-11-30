@@ -10,6 +10,8 @@
 	--tl-clusterApp-low: #3a2a10;
 	--tl-instance: #cfaeff;
 	--tl-instance-low: #2e1f48;
+	--tl-added: #86d9a6;
+	--tl-dropped: #ff9b93;
 }
 
 :root[data-theme="light"] {
@@ -21,6 +23,8 @@
 	--tl-clusterApp-low: #fff1d9;
 	--tl-instance: #6b31b8;
 	--tl-instance-low: #f2e8ff;
+	--tl-added: #1d7a43;
+	--tl-dropped: #b42318;
 }
 
 /* Menu: long labels end with an ellipsis, a cluster's pages are set in. */
@@ -71,8 +75,7 @@
 }
 
 .sl-markdown-content .tl-crumbs,
-.sl-markdown-content .tl-meta,
-.sl-markdown-content .tl-legend {
+.sl-markdown-content .tl-meta {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.25rem 0.75rem;
@@ -98,77 +101,186 @@
 	font-size: var(--sl-text-sm);
 }
 
-/* Configuration: the catalogue, then env ⊃ cluster ⊃ instance. */
-.sl-markdown-content .tl-tree {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
+/* Configuration: one row per file, one column per level. */
+.sl-markdown-content .tl-hint {
+	color: var(--sl-color-gray-3);
+	font-size: var(--sl-text-sm);
 }
 
-.sl-markdown-content .tl-level {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	min-width: 0;
-	margin: 0;
-	padding: 0.5rem 0.75rem;
-	border: 1px solid var(--sl-color-hairline);
-	border-inline-start: 4px solid var(--tl-lv);
-	border-radius: 0.375rem;
+.sl-markdown-content .tl-matrix {
+	display: table;
+	width: 100%;
 }
 
-.sl-markdown-content .tl-tree * + *,
+.sl-markdown-content .tl-matrix th,
+.sl-markdown-content .tl-matrix td {
+	font-family: var(--__sl-font-mono);
+	font-size: var(--sl-text-sm);
+	white-space: nowrap;
+}
+
+.sl-markdown-content .tl-matrix thead th {
+	font-family: inherit;
+}
+
+.sl-markdown-content .tl-chain {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1rem;
+	align-items: baseline;
+	font-size: var(--sl-text-sm);
+}
+
 .sl-markdown-content .tl-chain * + * {
 	margin-top: 0;
 }
 
-.sl-markdown-content .tl-head,
-.sl-markdown-content .tl-files,
-.sl-markdown-content .tl-chain {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.25rem 0.75rem;
-	align-items: baseline;
-	font-size: var(--sl-text-sm);
-}
-
-.sl-markdown-content .tl-dir,
-.sl-markdown-content .tl-files {
-	font-family: var(--__sl-font-mono);
-	overflow-wrap: anywhere;
-}
-
-.sl-markdown-content .tl-dir {
-	color: var(--sl-color-gray-3);
-}
-
-.sl-markdown-content .tl-none {
-	color: var(--sl-color-gray-3);
-	font-size: var(--sl-text-sm);
-}
-
-/* Settings: the chain of files that set a value, the last one wins. */
-.sl-markdown-content .tl-step {
-	display: inline-flex;
-	gap: 0.25rem;
-	align-items: baseline;
-}
-
-.sl-markdown-content .tl-step s {
-	color: var(--sl-color-gray-3);
-	font-family: var(--__sl-font-mono);
+.sl-markdown-content a.tl-chip:hover {
+	outline: 1px solid var(--tl-lv);
 }
 
 .sl-markdown-content .tl-arrow {
 	color: var(--sl-color-gray-3);
 }
 
+/* Overrides: per key, the value that wins and the ones it overrides; values
+   line up on the left of their column, their level's chip on the right. */
+.sl-markdown-content .tl-overrides,
+.sl-markdown-content .tl-overrides * + * {
+	margin-top: 0;
+}
+
+.sl-markdown-content .tl-override {
+	display: grid;
+	grid-template-columns: minmax(7rem, 0.6fr) minmax(0, 1.2fr) minmax(0, 1fr);
+	column-gap: 1.5rem;
+	align-items: start;
+	padding-block: 0.625rem;
+	border-top: 1px solid var(--sl-color-hairline);
+	font-size: var(--sl-text-sm);
+}
+
+.sl-markdown-content .tl-override-head {
+	border-top: 0;
+	border-bottom: 1px solid var(--sl-color-gray-5);
+	font-weight: 600;
+	color: var(--sl-color-white);
+}
+
+.sl-markdown-content .tl-key {
+	font-family: var(--__sl-font-mono);
+	line-height: 1.5rem;
+	overflow-wrap: anywhere;
+}
+
+.sl-markdown-content .tl-sub {
+	display: block;
+	font-family: var(--__sl-font);
+	font-size: var(--sl-text-xs);
+	line-height: 1rem;
+	color: var(--sl-color-gray-3);
+}
+
+/* The chip keeps the first line, on the right: a long value wraps under
+   itself, and a long level name ends in an ellipsis, in full on hover. */
+.sl-markdown-content .tl-side {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	column-gap: 0.75rem;
+	align-items: start;
+}
+
+.sl-markdown-content .tl-side .tl-chip {
+	max-width: 9rem;
+	margin-top: 0.125rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.sl-markdown-content .tl-empty {
+	font-family: var(--__sl-font);
+	font-style: italic;
+}
+
+.sl-markdown-content .tl-stack,
+.sl-markdown-content .tl-lines {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.sl-markdown-content .tl-stack {
+	gap: 0.375rem;
+}
+
+.sl-markdown-content .tl-ln {
+	display: grid;
+	grid-template-columns: 0.875rem minmax(0, 1fr);
+	column-gap: 0.25rem;
+	font-family: var(--__sl-font-mono);
+	line-height: 1.5rem;
+	overflow-wrap: break-word;
+}
+
+.sl-markdown-content .tl-ln-win {
+	color: var(--sl-color-white);
+	font-weight: 500;
+}
+
+.sl-markdown-content .tl-ln-old,
+.sl-markdown-content .tl-ln-kept {
+	color: var(--sl-color-gray-3);
+}
+
+.sl-markdown-content .tl-ln-old > span:last-child {
+	text-decoration: line-through;
+}
+
+.sl-markdown-content .tl-add,
+.sl-markdown-content .tl-del {
+	font-weight: 700;
+}
+
+.sl-markdown-content .tl-add {
+	color: var(--tl-added);
+}
+
+.sl-markdown-content .tl-del {
+	color: var(--tl-dropped);
+}
+
+/* A file's keys fold under its name, without the inset Starlight gives
+   <details>, which would push its columns off the header's. */
+.sl-markdown-content details.tl-file {
+	border-inline-start: 0;
+	padding-inline-start: 0;
+	border-bottom: 1px solid var(--sl-color-hairline);
+}
+
+.sl-markdown-content details.tl-file > summary {
+	display: flex;
+	align-items: center;
+	min-height: 2.75rem;
+	margin: 0;
+}
+
+.sl-markdown-content details.tl-file > summary code {
+	background: none;
+	padding: 0;
+	font-size: var(--sl-text-lg);
+}
+
+/* A kind spans its rows, so the cell after it is first in the next ones:
+   every cell keeps the same inset for the columns to line up. */
 .sl-markdown-content .tl-manifests td {
 	border-bottom: 0;
 	padding-block: 0.125rem;
 	padding-inline-start: 1rem;
-	font-family: var(--__sl-font-mono);
 	font-size: var(--sl-text-sm);
+}
+
+.sl-markdown-content .tl-manifests td:last-child {
+	font-family: var(--__sl-font-mono);
 }
 
 /* A kind's files share its row span: only its first row draws a rule. */
@@ -177,7 +289,6 @@
 	padding-top: 0.5rem;
 }
 
-.sl-markdown-content .tl-settings td:first-child,
 .sl-markdown-content .tl-manifests td.tl-kind {
 	width: 1%;
 	white-space: nowrap;
@@ -185,7 +296,6 @@
 
 .sl-markdown-content .tl-manifests td.tl-kind {
 	padding-inline-start: 0;
-	font-family: inherit;
 	font-weight: 600;
 	vertical-align: top;
 }

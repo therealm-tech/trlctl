@@ -14,6 +14,6 @@ sidebar:
 {% if bootstrap %}
 <div class="tl-crumbs">Clusters › <a href="{{ link("cluster", cluster) }}">{{ cluster }}</a></div>
 {% endif %}
-<div class="tl-meta">{{ m.source(cluster, doc.role, doc.path, doc.path) }}</div>
+<div class="tl-meta">{{ m.source(cluster, doc.role, doc.path, m.basename(doc.path)) }}</div>
 
 {{ doc | markdown(strip_title=true) }}

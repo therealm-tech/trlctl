@@ -107,15 +107,24 @@ fn renders_a_page_for_every_place_with_the_markdown_preset() {
 }
 
 #[test]
-fn shows_the_levels_settings_and_manifests_of_an_instance() {
+fn shows_the_levels_overrides_and_manifests_of_an_instance() {
     let site = Site::new();
     site.render(markdown(), LinkStyle::Files).unwrap();
     let page = site.read(WHOAMI_PROD);
     for part in [
-        "- **catalogue** `apps/whoami/`: `app.yaml`, `argocd.yaml`, `extra-manifests/`, `values.yaml`\n",
-        "  - **prod** (env) `envs/prod/apps/whoami/`: `values.yaml`\n",
-        "    - **prod-eu-1** (cluster) `clusters/prod-eu-1/apps/whoami/`: nothing set\n",
-        "| Kind | File |\n| --- | --- |\n| — | `horizontal-pod-autoscaler.yaml` |\n|  | `pod-disruption-budget.yaml` |\n",
+        "| | **catalogue** | **prod** (env) | **prod-eu-1** (cluster) | **default** (instance) |\n",
+        "| **app.yaml** | `app.yaml` | — | — | — |\n\
+         | **argocd.yaml** | `argocd.yaml` | — | — | `argocd.yaml` |\n\
+         | **values.yaml** | `values.yaml` | `values.yaml` | — | — |\n\
+         | **extra-manifests/** | `extra-manifests/` | — | — | — |\n\
+         | **manifests/** | — | — | — | `manifests/` |\n",
+        "<details open>\n<summary><code>argocd.yaml</code></summary>\n",
+        "| `syncOptions` | `CreateNamespace=true`<br>+ `RespectIgnoreDifferences=true` (default) \
+         | `CreateNamespace=true` (catalogue) |\n",
+        "| `whoami.replicaCount` | `3` (prod) | ~~`1`~~ (catalogue) |\n",
+        "| Kind | Name | File |\n| --- | --- | --- |\n\
+         | HorizontalPodAutoscaler | `whoami` | `horizontal-pod-autoscaler.yaml` (default) |\n",
+        "| PodDisruptionBudget | `whoami` | `pod-disruption-budget.yaml` (default) |\n",
         "## Notes\n\n### default\n",
     ] {
         assert!(page.contains(part), "{part} missing from {page}");
@@ -123,44 +132,40 @@ fn shows_the_levels_settings_and_manifests_of_an_instance() {
     assert!(!page.contains("## Argo CD"));
     let staging = site.read("clusters/nonprod-1/envs/staging/apps/whoami/default/index.md");
     assert!(
-        staging.contains(
-            "| Namespace | `whoami-staging` | ~~`whoami`~~ catalogue `app.yaml` → staging `app.yaml` |"
-        ),
+        staging.contains("| Namespace | `whoami-staging` (staging) | ~~`whoami`~~ (catalogue) |"),
         "{staging}"
     );
 }
 
 #[test]
-fn shows_the_extra_manifests_an_instance_deploys_or_leaves_out() {
+fn shows_the_extra_manifests_as_plain_manifests_or_who_leaves_them_out() {
     let site = Site::new();
     site.render(markdown(), LinkStyle::Files).unwrap();
     let prod = site.read(WHOAMI_PROD);
-    let table = "| Kind | File |\n| --- | --- |\n| network-policies | `allow-http.yaml` |\n|  | `allow-same-namespace.yaml` |\n|  | `default-deny-ingress.yaml` |\n";
-    for part in [
-        "## Extra manifests\n\nDeployed by every instance of the app, from `apps/whoami/extra-manifests/`:\n\n",
-        table,
-    ] {
-        assert!(prod.contains(part), "{part} missing from {prod}");
-    }
+    let rows = "| NetworkPolicy | `allow-http` | `allow-http.yaml` (catalogue) |\n\
+                |  | `allow-same-namespace` | `allow-same-namespace.yaml` (catalogue) |\n\
+                |  | `default-deny-ingress` | `default-deny-ingress.yaml` (catalogue) |\n";
+    assert!(prod.contains(rows), "{prod}");
     let dev = site.read("clusters/nonprod-1/envs/dev/apps/whoami/default/index.md");
-    for part in [
-        "| Extra manifests | `false` | dev `app.yaml` |\n",
-        "## Extra manifests\n\nNot deployed: dev `app.yaml` sets `extraManifests` to `false`.\n",
-    ] {
-        assert!(dev.contains(part), "{part} missing from {dev}");
-    }
+    assert!(
+        dev.contains(
+            "The extra manifests of the app are not deployed: dev `app.yaml` sets `extraManifests` to `false`.\n"
+        ),
+        "{dev}"
+    );
     assert!(!dev.contains("allow-http.yaml"), "{dev}");
     let app = site.read("catalog/apps/whoami/index.md");
     for part in [
-        "Deployed by every instance but [nonprod-1 · dev](../../../clusters/nonprod-1/envs/dev/apps/whoami/default/index.md), from `apps/whoami/extra-manifests/`:\n",
-        table,
+        "The extra manifests of the app, deployed by every instance but \
+         [nonprod-1 · dev](../../../clusters/nonprod-1/envs/dev/apps/whoami/default/index.md).\n",
+        "| NetworkPolicy | `allow-http` | `allow-http.yaml` |\n",
     ] {
         assert!(app.contains(part), "{part} missing from {app}");
     }
     assert!(
         !site
             .read("catalog/apps/katib/index.md")
-            .contains("Extra manifests")
+            .contains("extra manifests")
     );
 }
 
@@ -171,18 +176,70 @@ fn shows_the_extra_manifests_in_starlight() {
         .unwrap();
     let prod = site.read(WHOAMI_PROD);
     assert!(
-        prod.contains("<tr class=\"tl-first\"><td class=\"tl-kind\" rowspan=\"3\">network-policies</td><td><span>allow-http.yaml</span></td></tr>"),
+        prod.contains(
+            "<tr class=\"tl-first\"><td class=\"tl-kind\" rowspan=\"3\">NetworkPolicy</td>\
+             <td><code>allow-http</code></td><td><span class=\"tl-side\"><span>allow-http.yaml</span>\
+             <span class=\"tl-chip tl-lv-catalogue\" title=\"apps/whoami/\">catalogue</span></span></td></tr>"
+        ),
         "{prod}"
     );
     let dev = site.read("clusters/nonprod-1/envs/dev/apps/whoami/default/index.md");
     assert!(
-        dev.contains("Not deployed: <span class=\"tl-chip tl-lv-env\" title=\"env\">dev</span> <span>app.yaml</span> sets <code>extraManifests</code> to <code>false</code>."),
+        dev.contains(
+            "The extra manifests of the app are not deployed: \
+             <span class=\"tl-chip tl-lv-env\" title=\"env\">dev</span> <span>app.yaml</span> \
+             sets <code>extraManifests</code> to <code>false</code>."
+        ),
         "{dev}"
     );
     let app = site.read("catalog/apps/whoami/index.md");
     assert!(
-        app.contains("Deployed by every instance but <a href=\"../../../clusters/nonprod-1/envs/dev/apps/whoami/default/\">nonprod-1 · dev</a>"),
+        app.contains(
+            "deployed by every instance but \
+             <a href=\"../../../clusters/nonprod-1/envs/dev/apps/whoami/default/\">nonprod-1 · dev</a>"
+        ),
         "{app}"
+    );
+}
+
+#[test]
+fn shows_the_keys_a_level_overrides_and_folds_a_long_file() {
+    let site = Site::new();
+    let keys = |value: &str| -> String {
+        (0..9)
+            .map(|i| format!("k{i}: {value}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let (catalogue, prod) = (keys("a"), keys("b"));
+    fs::write(
+        site.root.join("apps/whoami/values.yaml"),
+        format!("{catalogue}\nargs: [--port=80, --verbose]\n"),
+    )
+    .unwrap();
+    fs::write(
+        site.root.join("envs/prod/apps/whoami/values.yaml"),
+        format!("{prod}\nargs: [--port=8080, --verbose]\n"),
+    )
+    .unwrap();
+    site.render(starlight(), LinkStyle::Routes).unwrap();
+    let page = site.read(WHOAMI_PROD);
+    for part in [
+        "## Overrides\n",
+        "<details class=\"tl-file\" open>\n<summary><code>argocd.yaml</code></summary>",
+        "<details class=\"tl-file\">\n<summary><code>values.yaml</code></summary>",
+        "<span class=\"tl-key\">args<span class=\"tl-sub\">list · 2 items</span></span>",
+        "<span class=\"tl-ln tl-ln-win\"><span class=\"tl-add\" aria-label=\"added\">+</span><span>--port=8080</span></span>\
+         <span class=\"tl-ln tl-ln-win\"><span></span><span>--verbose</span></span>",
+        "<span class=\"tl-ln tl-ln-old\"><span class=\"tl-del\" aria-label=\"dropped\">−</span><span>--port=80</span></span>\
+         <span class=\"tl-ln tl-ln-kept\"><span></span><span>--verbose</span></span>",
+        "<span class=\"tl-chip tl-lv-env\" title=\"prod · envs/prod/apps/whoami/values.yaml\">prod</span>",
+    ] {
+        assert!(page.contains(part), "{part} missing from {page}");
+    }
+    assert!(
+        !page.contains("\n\n</"),
+        "a blank line ends the HTML: {page}"
     );
 }
 
@@ -747,15 +804,15 @@ fn shows_an_app_with_one_instance_on_its_page() {
     for part in [
         "<span class=\"tl-chip tl-lv-instance\">10.11.6</span>",
         "## Configuration\n",
-        "<div class=\"tl-tree\">\n<div class=\"tl-level tl-lv-catalogue\">",
-        "<a class=\"tl-dir\" href=\"https://github.com/org/gitops/tree/main/clusters/mgmt-1/apps/argocd\">clusters/mgmt-1/apps/argocd/</a>",
-        "## Settings\n",
+        "<table class=\"tl-matrix\">",
+        "<tr><th scope=\"row\">app.yaml</th>",
+        "<a class=\"tl-chip tl-lv-clusterApp\" href=\"https://github.com/org/gitops/tree/main/clusters/mgmt-1/apps/argocd\" title=\"clusters/mgmt-1/apps/argocd/\">mgmt-1</a>",
         "<a href=\"https://github.com/org/gitops/blob/main/clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml\">app.yaml</a>",
     ] {
         assert!(page.contains(part), "{part} missing from {page}");
     }
     assert!(
-        !page.contains("\n\n</div>"),
+        !page.contains("\n\n</t"),
         "a blank line ends the HTML: {page}"
     );
 }
@@ -766,7 +823,7 @@ fn lists_the_instances_of_an_app_that_has_several() {
     site.render(starlight(), LinkStyle::Routes).unwrap();
     let page = site.read("catalog/apps/whoami/index.md");
     for part in [
-        "## 3 instances on 2 clusters\n",
+        "## Deployments\n",
         "<a href=\"/layout/clusters/nonprod-1/envs/staging/apps/whoami/default/\">nonprod-1 · staging</a>",
         "<a class=\"tl-chip tl-lv-env\" title=\"envs/staging/apps/whoami/app.yaml\">app</a>",
         "## Catalogue\n",
