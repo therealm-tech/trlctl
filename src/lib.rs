@@ -11,5 +11,6 @@ pub mod init;
 pub mod names;
 pub mod output;
 pub mod render;
+pub mod sbom;
 pub mod urls;
 pub mod validate;

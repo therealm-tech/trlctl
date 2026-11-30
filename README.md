@@ -27,6 +27,9 @@ It implements the specification's core and its Argo CD binding, whose
   file per object, rendered by the `helm`, `kustomize` and `jsonnet` Argo CD
   runs, so a pull request can be diffed, scanned and inventoried before it
   reaches a cluster;
+- `trlctl sbom` writes a CycloneDX inventory per cluster from those objects:
+  every instance with its chart and the container images its workloads run,
+  and the dependencies between instances;
 - `trlctl docs export` prints the resolved layout as JSON, for documentation
   templates: every instance with its effective configuration, where each value
   comes from, the plain manifests it deploys, its dependencies, and the
@@ -38,8 +41,8 @@ It implements the specification's core and its Argo CD binding, whose
   on every change.
 
 It works on local checkouts and does not talk to Argo CD or a cluster.
-Every command but `render` works offline; `render` fetches the charts and Git
-sources the layout names, with the credentials Helm and Git already hold. See
+Every command but `render` and `sbom` works offline; they fetch the charts and
+Git sources the layout names, with the credentials Helm and Git already hold. See
 [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the reasoning behind it.
 
 ## The need
@@ -71,7 +74,7 @@ repository's `origin` remote.
 - macOS or Linux, on arm64 or x86-64;
 - Git, optional: `trlctl init` reads the repository's `origin` remote with
   it, and `trlctl validate` checks `repo.platform` against the checkout;
-- for `trlctl render` only: Helm, Kustomize and go-jsonnet's `jsonnet`, the
+- for `trlctl render` and `trlctl sbom` only: Helm, Kustomize and go-jsonnet's `jsonnet`, the
   versions your Argo CD runs, and Git for the sources with a `url`.
 
 ### Installation

@@ -16,6 +16,7 @@ use trlctl::docs::site;
 use trlctl::docs::watch::watch;
 use trlctl::init::{self, Prompt, Scope};
 use trlctl::render as manifests;
+use trlctl::sbom;
 use trlctl::validate::{Finding, Severity, validate};
 
 /// Exit status when a command fails: bad usage, unreadable files, refused write.
@@ -63,6 +64,8 @@ enum Command {
     Validate(ValidateArgs),
     /// Write the Kubernetes objects each instance deploys, one file per object
     Render(ManifestsArgs),
+    /// Write a `CycloneDX` inventory of the charts and container images each cluster deploys
+    Sbom(SbomArgs),
     /// Document a layout
     #[command(subcommand)]
     Docs(DocsCommand),
@@ -81,6 +84,30 @@ struct ManifestsArgs {
     #[arg(long, env = "TRLCTL_RENDER_CLEAN", value_parser = BoolishValueParser::new())]
     clean: bool,
 
+    #[command(flatten)]
+    rendering: RenderingArgs,
+}
+
+#[derive(Args)]
+struct SbomArgs {
+    #[command(flatten)]
+    layout: LayoutArgs,
+
+    /// Directory to write `<cluster>.cdx.json` into; must be empty unless `--clean` is set
+    #[arg(long, env = "TRLCTL_SBOM_OUT")]
+    out: PathBuf,
+
+    /// Empty the output directory before writing into it
+    #[arg(long, env = "TRLCTL_SBOM_CLEAN", value_parser = BoolishValueParser::new())]
+    clean: bool,
+
+    #[command(flatten)]
+    rendering: RenderingArgs,
+}
+
+/// What `render` and `sbom` render the layout with.
+#[derive(Args)]
+struct RenderingArgs {
     /// Directory the charts and Git sources fetched are kept in between runs
     ///
     /// Defaults to `trlctl` under `$XDG_CACHE_HOME`, or under `~/.cache`.
@@ -297,6 +324,7 @@ fn main() -> ExitCode {
         Command::Init(args) => run_init(args),
         Command::Validate(args) => run_validate(&args),
         Command::Render(args) => run_render(&args),
+        Command::Sbom(args) => run_sbom(&args),
         Command::Docs(DocsCommand::Export(args)) => run_docs_export(&args),
         Command::Docs(DocsCommand::Render(args)) => run_docs_render(&args),
         Command::Docs(DocsCommand::Site(args)) => run_docs_site(&args),
@@ -357,44 +385,63 @@ fn run_render(args: &ManifestsArgs) -> Result<ExitCode> {
     let (catalog, platform) = (&args.layout.catalog, &args.layout.platform);
     // Fails before any fetch, which may take long.
     trlctl::output::check(&args.out, catalog, platform, args.clean)?;
-    let cache = match &args.cache_dir {
-        Some(dir) => dir.clone(),
-        None => default_cache_dir()?,
-    };
+    let cache = args.rendering.cache_dir()?;
     trlctl::output::check_cache(&cache, &args.out, catalog, platform)?;
-    let options = manifests::Options {
-        cache: &cache,
-        capabilities: manifests::Capabilities {
-            kube_version: args.kube_version.clone(),
-            api_versions: args.api_versions.clone(),
-        },
-    };
-    let rendered = match manifests::render(catalog, platform, &options, &manifests::Binaries) {
-        Ok(rendered) => rendered,
-        Err(error) => {
-            return match error.downcast::<InvalidLayout>() {
-                Ok(InvalidLayout(findings)) => {
-                    print_human(&findings, &mut io::stderr());
-                    Ok(ExitCode::from(EXIT_VIOLATIONS))
-                }
-                Err(error) => Err(error),
-            };
+    let options = args.rendering.options(&cache);
+    with_model(catalog, platform, |model| {
+        let rendered =
+            manifests::render(&model, catalog, platform, &options, &manifests::Binaries)?;
+        for file in manifests::write(&rendered, &args.out, args.clean, catalog, platform)? {
+            println!("{}", args.out.join(file).display());
         }
-    };
-    for file in manifests::write(&rendered, &args.out, args.clean, catalog, platform)? {
-        println!("{}", args.out.join(file).display());
-    }
-    Ok(ExitCode::SUCCESS)
+        Ok(())
+    })
 }
 
-/// `trlctl` under the XDG cache directory, `~/.cache` when it is unset.
-fn default_cache_dir() -> Result<PathBuf> {
-    let base = match std::env::var_os("XDG_CACHE_HOME").filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("HOME").context("HOME is unset: pass --cache-dir")?)
-            .join(".cache"),
-    };
-    Ok(base.join("trlctl"))
+fn run_sbom(args: &SbomArgs) -> Result<ExitCode> {
+    let (catalog, platform) = (&args.layout.catalog, &args.layout.platform);
+    // Fails before any fetch, which may take long.
+    trlctl::output::check(&args.out, catalog, platform, args.clean)?;
+    let cache = args.rendering.cache_dir()?;
+    trlctl::output::check_cache(&cache, &args.out, catalog, platform)?;
+    let options = args.rendering.options(&cache);
+    with_model(catalog, platform, |model| {
+        let rendered =
+            manifests::render(&model, catalog, platform, &options, &manifests::Binaries)?;
+        let documents = sbom::documents(&model, &rendered, catalog)?;
+        for file in sbom::write(&documents, &args.out, args.clean, catalog, platform)? {
+            println!("{}", args.out.join(file).display());
+        }
+        Ok(())
+    })
+}
+
+impl RenderingArgs {
+    /// `--cache-dir`, else `trlctl` under the XDG cache directory, `~/.cache`
+    /// when it is unset.
+    fn cache_dir(&self) -> Result<PathBuf> {
+        if let Some(dir) = &self.cache_dir {
+            return Ok(dir.clone());
+        }
+        let base = match std::env::var_os("XDG_CACHE_HOME").filter(|dir| !dir.is_empty()) {
+            Some(dir) => PathBuf::from(dir),
+            None => {
+                PathBuf::from(std::env::var_os("HOME").context("HOME is unset: pass --cache-dir")?)
+                    .join(".cache")
+            }
+        };
+        Ok(base.join("trlctl"))
+    }
+
+    fn options<'a>(&self, cache: &'a Path) -> manifests::Options<'a> {
+        manifests::Options {
+            cache,
+            capabilities: manifests::Capabilities {
+                kube_version: self.kube_version.clone(),
+                api_versions: self.api_versions.clone(),
+            },
+        }
+    }
 }
 
 fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {

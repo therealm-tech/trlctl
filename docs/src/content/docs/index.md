@@ -19,6 +19,8 @@ It implements the specification's core and its Argo CD binding.
 - [`trlctl render`](/guides/render/) writes the Kubernetes objects every
   instance deploys, one file per object, rendered by the binaries Argo CD
   runs;
+- [`trlctl sbom`](/guides/sbom/) lists, per cluster, the charts and container
+  images every instance deploys, as a CycloneDX document;
 - [`trlctl docs export`](/guides/docs-export/) prints the resolved layout as
   JSON: every instance with its effective configuration, where each value
   comes from, its dependencies, and the documentation files of every level;
@@ -32,7 +34,7 @@ rendered by `trlctl docs render`.
 ## What it does not do
 
 It works on local checkouts and does not talk to Argo CD or a cluster. Every
-command but `render` works offline; `render` fetches the charts and Git
+command but `render` and `sbom` works offline; they fetch the charts and Git
 sources the layout names, with the credentials Helm and Git already hold.
 
 ## Start here

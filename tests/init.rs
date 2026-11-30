@@ -2,19 +2,12 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
 use predicates::str::contains;
 use trlctl::validate::validate;
 
-/// The binary, isolated from any `TRLCTL_*` variable of the calling shell.
-fn trlctl() -> assert_cmd::Command {
-    let mut cmd = cargo_bin_cmd!("trlctl");
-    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("TRLCTL_")) {
-        cmd.env_remove(name);
-    }
-    cmd
-}
+mod common;
+use common::trlctl;
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")

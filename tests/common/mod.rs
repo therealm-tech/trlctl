@@ -1,8 +1,21 @@
 // Helpers shared by the integration tests. A `tests/common.rs` would be built
-// as a test target of its own, hence `mod.rs`.
+// as a test target of its own, hence `mod.rs`; each test target uses only some
+// of the helpers, hence `dead_code`.
+#![allow(dead_code)]
 
 use std::fs;
 use std::path::Path;
+
+use assert_cmd::cargo::cargo_bin_cmd;
+
+/// The binary, isolated from any `TRLCTL_*` variable of the calling shell.
+pub fn trlctl() -> assert_cmd::Command {
+    let mut cmd = cargo_bin_cmd!("trlctl");
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("TRLCTL_")) {
+        cmd.env_remove(name);
+    }
+    cmd
+}
 
 pub fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
