@@ -361,6 +361,7 @@ fn run_render(args: &ManifestsArgs) -> Result<ExitCode> {
         Some(dir) => dir.clone(),
         None => default_cache_dir()?,
     };
+    trlctl::output::check_cache(&cache, &args.out, catalog, platform)?;
     let options = manifests::Options {
         cache: &cache,
         capabilities: manifests::Capabilities {

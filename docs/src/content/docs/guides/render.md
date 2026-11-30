@@ -6,7 +6,8 @@ sidebar:
 ---
 
 `trlctl render` writes, for every instance of a layout, the Kubernetes objects
-it deploys: its source rendered by its type, and the plain manifests of its
+it deploys: its source rendered by its type, the extra manifests of its app
+unless it sets `extraManifests` to `false`, and the plain manifests of its
 `manifests/`. A pull request can then show what it changes in each cluster,
 and a scanner or an inventory reads the objects deployed rather than their
 templates.
@@ -46,14 +47,18 @@ mgmt-1/prod/argocd/default/ClusterRole.rbac.authorization.k8s.io_argocd-server.y
 ```
 
 A file is named `<kind>[.<group>]_[<namespace>_]<name>.yaml`, with any
-character outside letters, digits, `.` and `-` written `%XX`. Its keys are
+character outside letters, digits, `.` and `-` written `%XX`; past 255
+bytes, it is cut and ends with a digest. Its keys are
 sorted and its comments dropped, so the same layout rendered twice gives the
 same bytes. An object keeps the namespace it carries; one that carries none
 deploys into the instance's `namespace`, which `render` does not write into
 it.
 
-An instance whose source and `manifests/` declare the same object fails, as
-the specification forbids it.
+An instance that declares one object twice, in its source, the extra
+manifests of its app or its `manifests/`, fails, as the specification forbids
+it: an object without a namespace counts as one in the instance's. Unlike
+`validate`, `render` sees the objects a chart, a Kustomization or a Jsonnet
+file declares.
 
 ## How each source renders
 
@@ -65,11 +70,12 @@ the specification forbids it.
 | Plain manifests | The `.yaml` files directly in the directory |
 
 The binaries are those on the `PATH`; install the versions your Argo CD runs.
-A chart of the repo catalogue whose `Chart.yaml` lists dependencies gets them
+A chart of the repo catalogue that lists dependencies gets them
 through `helm dependency build`, on a copy outside the checkout.
 
 What Argo CD decides that the layout does not comes from the Argo CD
-binding: the Helm release name is the app's name, shortened past 53
+binding: the Helm release name is the one its
+[reference chart](https://github.com/therealm-tech/layout-spec/tree/main/charts/therealm-layout-argocd) gives by default, the app's name, shortened past 53
 characters as the specification says, and the Helm namespace is the
 instance's, `default` without one. Helm does not see the cluster: set
 `--kube-version` and `--api-versions` to what it runs, and expect `lookup` to
@@ -82,7 +88,8 @@ and `url` fetched with `git`, into the cache, `$XDG_CACHE_HOME/trlctl` or
 `~/.cache/trlctl` unless `--cache-dir` says otherwise. A chart version is
 pulled once; a Git revision is fetched on every run, unless it is a full
 commit the cache holds, which renders without a network. Kustomize fetches
-its remote bases itself, on every run.
+its remote bases itself, on every run. The cache may not sit inside `--out`,
+which `--clean` empties, nor where the layout reads files.
 
 `trlctl` reads no credential: Helm and Git authenticate as they do on their
 own, with `helm registry login`, Helm's repository configuration, Git's

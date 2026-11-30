@@ -5,7 +5,7 @@ mod cache;
 pub mod objects;
 pub mod tools;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -100,6 +100,19 @@ pub fn write(
     platform: &Path,
 ) -> Result<Vec<PathBuf>> {
     output::check(out, catalog, platform, clean)?;
+    let mut folded = BTreeMap::new();
+    for instance in rendered {
+        for object in &instance.objects {
+            let file = format!("{}/{}", instance.id(), object.file_name());
+            // A case-insensitive file system, macOS's by default, would write
+            // both objects to one file.
+            if let Some(other) = folded.insert(file.to_lowercase(), file.clone()) {
+                bail!(
+                    "{other} and {file} differ only by case: a case-sensitive file system can write both"
+                );
+            }
+        }
+    }
     output::prepare(out, clean)?;
     let mut written = Vec::new();
     for instance in rendered {
@@ -130,14 +143,33 @@ impl<T: Tools> Renderer<'_, T> {
         let mut objects = self
             .source(instance)
             .with_context(|| format!("{id}: cannot render the source"))?;
+        for file in &instance.extra_manifests {
+            objects.extend(read_yaml(self.catalog, file)?);
+        }
         for file in &instance.manifests {
             objects.extend(read_yaml(self.platform, file)?);
         }
+        let namespace = namespace(instance);
+        let mut identities = BTreeSet::new();
         let mut by_file = BTreeMap::new();
         for object in objects {
+            // An object without a namespace lands in the instance's (§8.4),
+            // where it is the same as one that names it.
+            let identity = (
+                object.group().to_owned(),
+                object.kind.clone(),
+                object
+                    .namespace
+                    .as_deref()
+                    .or(namespace)
+                    .map(ToOwned::to_owned),
+                object.name.clone(),
+            );
             let file = object.file_name();
-            if by_file.insert(file.clone(), object).is_some() {
-                bail!("{id}: §7.3: {file} is rendered twice, by the source or by `manifests/`");
+            if !identities.insert(identity) || by_file.insert(file.clone(), object).is_some() {
+                bail!(
+                    "{id}: §6.8, §7.3: {file} is declared twice, by the source, `extra-manifests/` or `manifests/`"
+                );
             }
         }
         debug!(%id, objects = by_file.len(), "instance rendered");
@@ -146,7 +178,7 @@ impl<T: Tools> Renderer<'_, T> {
             env: instance.env.clone(),
             app: instance.app.clone(),
             instance: instance.instance.clone(),
-            namespace: namespace(instance).map(ToOwned::to_owned),
+            namespace: namespace.map(ToOwned::to_owned),
             objects: by_file.into_values().collect(),
         })
     }
@@ -283,14 +315,25 @@ fn files_in(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// Whether `chart` lists dependencies: in its `Chart.yaml`, or in the
+/// `requirements.yaml` of an `apiVersion: v1` chart.
 fn has_dependencies(chart: &Path) -> Result<bool> {
-    let path = chart.join("Chart.yaml");
-    let text = fs::read_to_string(&path).with_context(|| unreadable(&path))?;
-    let value: Value = serde_yaml_ng::from_str(&text).with_context(|| unreadable(&path))?;
-    Ok(value
-        .get("dependencies")
-        .and_then(Value::as_sequence)
-        .is_some_and(|dependencies| !dependencies.is_empty()))
+    for file in ["Chart.yaml", "requirements.yaml"] {
+        let path = chart.join(file);
+        if !is_file(&path)? {
+            continue;
+        }
+        let text = fs::read_to_string(&path).with_context(|| unreadable(&path))?;
+        let value: Value = serde_yaml_ng::from_str(&text).with_context(|| unreadable(&path))?;
+        if value
+            .get("dependencies")
+            .and_then(Value::as_sequence)
+            .is_some_and(|dependencies| !dependencies.is_empty())
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {

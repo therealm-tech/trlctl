@@ -9,6 +9,39 @@ use anyhow::{Context, Result, bail};
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir};
 
+/// The directories of a layout root that the layout reads.
+const READ: [&str; 5] = ["apps", "lib", "envs", "clusters", "docs"];
+
+/// Refuses a `cache` directory that `out` holds, which `--clean` would empty
+/// on every run, or that sits where the layout reads files.
+///
+/// # Errors
+///
+/// In those cases, and when the current directory cannot be read.
+pub fn check_cache(cache: &Path, out: &Path, catalog: &Path, platform: &Path) -> Result<()> {
+    let absolute_cache = absolute(cache)?;
+    if absolute_cache.starts_with(absolute(out)?) {
+        bail!(
+            "the cache {} is inside {}, which render writes: keep it elsewhere",
+            cache.display(),
+            out.display()
+        );
+    }
+    for root in [catalog, platform] {
+        let root = absolute(root)?;
+        for read in READ {
+            if absolute_cache.starts_with(root.join(read)) {
+                bail!(
+                    "the cache {} is inside {}, which the layout reads: keep it elsewhere",
+                    cache.display(),
+                    root.join(read).display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Refuses an `out` that would destroy or feed the layout, one holding a
 /// layout root or inside a directory the layout reads, and a non-empty `out`
 /// unless `clean` is set.
@@ -27,7 +60,7 @@ pub fn check(out: &Path, catalog: &Path, platform: &Path, clean: bool) -> Result
                 root.display()
             );
         }
-        for read in ["apps", "lib", "envs", "clusters", "docs"] {
+        for read in READ {
             if absolute_out.starts_with(root.join(read)) {
                 bail!(
                     "{} is inside {}, which the layout reads: render elsewhere",

@@ -4,6 +4,11 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::names::sha256_hex;
+
+/// The longest file name, in bytes, of the common file systems.
+const MAX_FILE_NAME: usize = 255;
+
 /// One Kubernetes object an instance deploys, as its source renders it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Object {
@@ -26,17 +31,24 @@ impl Object {
     }
 
     /// `<kind>[.<group>]_[<namespace>_]<name>.yaml`, each part escaped, so two
-    /// objects share a file name only when they are the same object.
+    /// objects share a file name only when they are the same object. Past
+    /// the 255 bytes a file name may hold, it keeps its first 241 and gets
+    /// `-` and 8 hexadecimal digits of its SHA-256.
     #[must_use]
     pub fn file_name(&self) -> String {
         let mut kind = escape(&self.kind);
         if !self.group().is_empty() {
             kind = format!("{kind}.{}", escape(self.group()));
         }
-        match &self.namespace {
-            Some(namespace) => format!("{kind}_{}_{}.yaml", escape(namespace), escape(&self.name)),
-            None => format!("{kind}_{}.yaml", escape(&self.name)),
+        let stem = match &self.namespace {
+            Some(namespace) => format!("{kind}_{}_{}", escape(namespace), escape(&self.name)),
+            None => format!("{kind}_{}", escape(&self.name)),
+        };
+        if stem.len() + ".yaml".len() <= MAX_FILE_NAME {
+            return format!("{stem}.yaml");
         }
+        // `escape` leaves only ASCII, so any byte index is a char boundary.
+        format!("{}-{}.yaml", &stem[..241], &sha256_hex(&stem)[..8])
     }
 
     /// The manifest as YAML, with the keys of every mapping sorted.
@@ -111,7 +123,9 @@ fn add(value: Value, origin: &str, objects: &mut Vec<Object>) -> Result<()> {
         value.as_str().map(ToOwned::to_owned)
     };
     let kind = text(&["kind"]).with_context(|| format!("{origin}: a manifest without `kind`"))?;
+    // `v1` alone: a custom resource whose kind ends in `List` is an object.
     if kind.ends_with("List")
+        && map.get("apiVersion").and_then(Value::as_str) == Some("v1")
         && let Some(Value::Array(items)) = map.get("items")
     {
         for item in items.clone() {
@@ -169,6 +183,24 @@ mod tests {
             objects[1].file_name(),
             "ClusterRole.rbac.authorization.k8s.io_system%3Ax%5Fy.yaml"
         );
+    }
+
+    #[test]
+    fn keeps_a_custom_resource_whose_kind_ends_in_list() {
+        let text = r#"{"apiVersion": "example.com/v1", "kind": "AccessList", "metadata": {"name": "a"}, "items": [{"user": "b"}]}"#;
+        let objects = from_json(text, "x").unwrap();
+        assert_eq!(objects[0].file_name(), "AccessList.example.com_a.yaml");
+    }
+
+    #[test]
+    fn shortens_a_file_name_past_255_bytes() {
+        let name = "n".repeat(253);
+        let text = format!(
+            r#"{{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {{"name": "{name}", "namespace": "web"}}}}"#
+        );
+        let file = from_json(&text, "x").unwrap()[0].file_name();
+        assert_eq!(file.len(), 255);
+        assert!(file.starts_with("ConfigMap_web_nnn"), "{file}");
     }
 
     #[test]

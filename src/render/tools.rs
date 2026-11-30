@@ -181,30 +181,34 @@ impl Tools for Binaries {
             None,
         )?;
         let git_dir: OsString = repository.into();
-        let fetch = [
-            "--git-dir".into(),
-            git_dir.clone(),
-            "fetch".into(),
-            "--quiet".into(),
-            "--depth".into(),
-            "1".into(),
-            "--no-tags".into(),
-            url.into(),
-            revision.into(),
-        ];
-        run("git", &fetch, None)?;
-        let commit = run(
-            "git",
-            &[
-                "--git-dir".into(),
-                git_dir,
-                "rev-parse".into(),
-                "--verify".into(),
-                "FETCH_HEAD^{commit}".into(),
-            ],
-            None,
-        )?;
-        Ok(commit.trim().to_owned())
+        // A ref of this run's own, rather than the shared `FETCH_HEAD`, which
+        // another run fetching into the same cache may overwrite before it
+        // is read.
+        let reference = format!(
+            "refs/trlctl/{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        let git = |args: &[&str]| {
+            let mut all: Vec<OsString> = vec!["--git-dir".into(), git_dir.clone()];
+            all.extend(args.iter().map(OsString::from));
+            run("git", &all, None)
+        };
+        git(&[
+            "fetch",
+            "--quiet",
+            "--depth",
+            "1",
+            "--no-tags",
+            url,
+            &format!("+{revision}:{reference}"),
+        ])?;
+        let commit = git(&["rev-parse", "--verify", &format!("{reference}^{{commit}}")]);
+        git(&["update-ref", "-d", &reference])?;
+        Ok(commit?.trim().to_owned())
     }
 
     fn git_checkout(&self, repository: &Path, commit: &str, destination: &Path) -> Result<()> {

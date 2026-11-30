@@ -159,7 +159,7 @@ they test.
   `SIGTERM`.
 - **[`src/render.rs`](src/render.rs)** — `render`: it takes the instances of
   `docs export`, renders the source of each by its type (§8.3) and reads the
-  plain manifests of its `manifests/`, and returns, per instance, the objects
+  extra manifests of its app and the plain manifests of its `manifests/`, and returns, per instance, the objects
   it deploys, which another module can read without writing them. `write`
   puts one file per object under `<out>/<cluster>/<env>/<app>/<instance>/`.
   [`src/render/objects.rs`](src/render/objects.rs) reads the YAML documents
@@ -173,7 +173,8 @@ they test.
   version, a Git source under its repository and commit.
 - **[`src/output.rs`](src/output.rs)** — the output directory `docs render`
   and `render` write into: which one they refuse, emptying it under
-  `--clean`, and writing a file in it.
+  `--clean`, and writing a file in it; and the cache directories `render`
+  refuses.
 - **[`src/urls.rs`](src/urls.rs)** — URL forms: a Git repository URL, a Helm
   chart repository or OCI registry, the `https://` form of a remote, and the
   normalised form two URLs of one repository share.
@@ -300,7 +301,8 @@ current page; a link to a file outside the documentation stays as it is.
 
 ### `render`
 
-`render` checks the output directory first, as `docs render` does, then runs
+`render` checks the output directory first, as `docs render` does, and that
+the cache sits neither inside it nor where the layout reads, then runs
 `docs export`, so a layout with a violation renders nothing. For each
 instance, in the order of their ids, it renders the source:
 
@@ -308,9 +310,9 @@ instance, in the order of their ids, it renders the source:
   of the repo catalogue;
 - a chart of the repo catalogue is rendered with `helm template`, the
   `values.yaml` of the levels that have one in order, catalogue first, the
-  release name of the Argo CD binding, the effective `namespace`, or
-  `default` without one, and the CRDs. A chart whose `Chart.yaml` lists
-  dependencies is first copied, with its app directory, out of the
+  release name Argo CD gives it, the effective `namespace`, or `default`
+  without one, and the CRDs. A chart that lists dependencies, in its
+  `Chart.yaml` or its `requirements.yaml`, is first copied, with its app directory, out of the
   checkout, where `helm dependency build` fetches them;
 - a source with `path` and `url` is fetched into the cache at its revision,
   and its directory is Kustomize, Jsonnet or plain manifests by its content;
@@ -321,14 +323,19 @@ instance, in the order of their ids, it renders the source:
   are read as plain manifests;
 - a plain-manifests directory is the `.yaml` files directly in it.
 
-The `.yaml` files of the instance's `manifests/` are added to the source's
-objects. Every YAML document, and every element of a JSON array, is an
-object; a `List` contributes its items and an empty document nothing. An
-object without `kind`, `apiVersion` or `metadata.name` fails the instance,
-and so does one that two files or documents of the instance declare.
+The extra manifests of its app, unless its effective `extraManifests` is
+`false`, and the `.yaml` files of the instance's `manifests/` are added to the
+source's objects. Every YAML document, and every element of a JSON array, is
+an object; a `v1` list contributes its items and an empty document nothing.
+An object without `kind`, `apiVersion` or `metadata.name` fails the instance,
+and so does one declared twice: the same API group, kind, namespace and name,
+an object without a namespace taking the instance's, as `validate` compares
+them. Unlike `validate`, `render` sees what a chart, a Kustomization or a
+Jsonnet file declares.
 
-`write` then writes every object of every instance, keys sorted, to a file
-named after its kind, group, namespace and name.
+`write` then refuses two files whose names differ only by case, then writes
+every object of every instance, keys sorted, to a file named after its kind,
+group, namespace and name.
 
 ## Design decisions
 
@@ -384,9 +391,10 @@ credentials removed, so it never reads nor logs a secret.
 
 **Argo CD's choices, from the binding.** The layout leaves the Helm release
 name and the cluster's capabilities to the deploying system (§8.4). `render`
-takes the release name the Argo CD binding gives a chart, the app's name
-shortened as §8.4 says, and the namespace Argo CD's repository server passes
-Helm, `default` when the instance has none. The capabilities come from
+takes the release name the binding's
+[reference chart](https://github.com/therealm-tech/layout-spec/tree/main/charts/therealm-layout-argocd) gives a chart by default, the app's name shortened
+as §8.4 says, and the namespace Argo CD's repository server passes Helm,
+`default` when the instance has none. The capabilities come from
 `--kube-version` and `--api-versions`, since trlctl does not talk to the
 cluster; `lookup` returns nothing, as under `helm template`.
 
@@ -394,20 +402,21 @@ cluster; `lookup` returns nothing, as under `helm template`.
 once: repositories treat a published version as immutable. A Git revision is
 fetched on every run, since a branch or a tag may move, and resolved to its
 commit, whose files are checked out once; a revision that is already a full
-commit the cache holds is read without fetching. A fetch lands in a
-temporary directory and is renamed into place, so an interrupted run leaves
-nothing half-written.
+commit the cache holds is read without fetching. A Git revision is fetched
+into a ref of the run's own, and a download lands in a temporary directory
+renamed into place, so runs sharing a cache do not read each other's fetch
+and an interrupted run leaves nothing half-written.
 
 **One file per object, named by identity.** `<kind>[.<group>]_[<namespace>_]<name>.yaml`,
 with any character a file name may not portably hold, `_` included, escaped
-as `%XX`: two objects share a file only when they are the same object, which
-is how a duplicate is caught. Keys are sorted and comments dropped, so two
+as `%XX`: two objects share a file only when they are the same object. A
+name past the 255 bytes file systems allow keeps its first 241 and gets `-`
+and 8 hexadecimal digits of its SHA-256. Keys are sorted and comments dropped, so two
 renders of the same inputs are byte-identical and a diff shows only what
 changed. An object keeps the namespace it carries: whether a kind is
 namespaced is known to the cluster only, so the instance's namespace is not
 written into objects that have none, and is given beside them to the code
 that reads the objects.
-
 
 **`docs export` refuses a layout with a violation.** The model of a broken
 layout has no defined meaning: an instance of an app missing from the
@@ -539,7 +548,7 @@ path cannot tell apart from nesting; RFC 6901 escapes them.
   returns nothing, and a chart that inspects the cluster renders as it would
   for an empty one.
 - **`render` reproduces Argo CD's defaults only**: Kustomize build options,
-  Helm parameters or a release name an Argo CD installation configures
-  differently are not read.
+  Helm parameters, or a release name the reference chart's
+  `application.helm.releaseName` sets, are not read.
 - **Kustomize remote bases are not cached**: `kustomize` fetches them on
   every run.

@@ -145,6 +145,10 @@ fn renders_the_worked_example_twice_byte_for_byte() {
     );
     // Kustomize, with a remote base.
     layout.read("out/nonprod-1/dev/katib/default/Deployment.apps_kubeflow_katib-controller.yaml");
+    // The extra manifests of the app, which `dev` leaves out.
+    layout
+        .read("out/prod-eu-1/prod/whoami/default/NetworkPolicy.networking.k8s.io_allow-http.yaml");
+    assert!(!layout.rendered("out").iter().any(|file| file.starts_with("nonprod-1/dev/whoami/") && file.contains("NetworkPolicy")));
     // Jsonnet importing `lib/`.
     let namespace = layout.read("out/nonprod-1/dev/team-quotas/default/Namespace_team-data.yaml");
     assert!(
@@ -292,19 +296,60 @@ fn renders_plain_manifests_directly_in_the_directory() {
     );
 }
 
+/// Only a render sees what a chart declares, so `validate` cannot catch it.
 #[test]
 fn refuses_an_object_both_the_source_and_manifests_deploy() {
     let layout = Layout::new();
-    let namespace = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: a\n";
-    layout.app("p", "app:\n  path: apps/p/manifests\n");
-    layout.write("layout/apps/p/manifests/ns.yaml", namespace);
+    layout.app(
+        "web",
+        "app:\n  path: apps/web/charts/web\n  namespace: web\n",
+    );
+    layout.write("layout/apps/web/charts/web/Chart.yaml", CHART);
     layout.write(
-        "layout/clusters/c1/envs/dev/apps/p/default/manifests/ns.yaml",
-        namespace,
+        "layout/apps/web/charts/web/templates/cm.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n",
+    );
+    layout.write(
+        "layout/clusters/c1/envs/dev/apps/web/default/manifests/cm.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n  namespace: web\n",
     );
     layout.render("out").assert().code(2).stderr(contains(
-        "c1/dev/p/default: §7.3: Namespace_a.yaml is rendered twice",
+        "c1/dev/web/default: §6.8, §7.3: ConfigMap_web_settings.yaml is declared twice",
     ));
+}
+
+#[test]
+fn adds_the_extra_manifests_of_the_app_unless_the_instance_opts_out() {
+    let layout = Layout::new();
+    layout.app("p", "app:\n  path: apps/p/manifests\n");
+    layout.write("layout/apps/p/manifests/.keep", "");
+    layout.write(
+        "layout/apps/p/extra-manifests/policies/deny.yaml",
+        "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: deny\n  namespace: p\n",
+    );
+    layout.write(
+        "layout/clusters/c1/envs/dev/apps/p/without/app.yaml",
+        "app:\n  extraManifests: false\n",
+    );
+    layout.render("out").assert().success();
+    assert_eq!(
+        layout.rendered("out"),
+        ["c1/dev/p/default/NetworkPolicy.networking.k8s.io_p_deny.yaml"]
+    );
+}
+
+#[test]
+fn keeps_the_cache_out_of_the_output() {
+    let layout = Layout::new();
+    layout.app("p", "app:\n  path: apps/p/manifests\n");
+    layout.write("layout/apps/p/manifests/.keep", "");
+    trlctl()
+        .current_dir(layout.dir.path())
+        .args(["render", "--catalog", "layout", "--platform", "layout"])
+        .args(["--out", "out", "--cache-dir", "out/cache"])
+        .assert()
+        .code(2)
+        .stderr(contains("which render writes"));
 }
 
 #[test]
