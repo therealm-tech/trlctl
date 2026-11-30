@@ -26,7 +26,7 @@
       "minimum": 0
     },
     "sharedLayoutRoot": {
-      "description": "Whether both roles share one layout root, whose documentation is then\nthe platform's (layout specification §4).",
+      "description": "Whether the repo catalogue shares its layout root with a repo\nplatform, whose documentation it then is (layout specification §4).",
       "type": "boolean"
     },
     "specVersion": {
@@ -123,17 +123,43 @@
         "envs": {
           "type": "object",
           "additionalProperties": {
-            "$ref": "#/$defs/Env"
+            "$ref": "#/$defs/ClusterEnv"
           }
         },
         "repo": {
           "$ref": "#/$defs/Repos"
+        },
+        "repository": {
+          "description": "The repo platform the cluster's directory is in.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "repository",
+        "documentation",
+        "repo",
+        "envs"
+      ]
+    },
+    "ClusterEnv": {
+      "description": "An env as one cluster runs it.",
+      "type": "object",
+      "properties": {
+        "documentation": {
+          "$ref": "#/$defs/Documentation"
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
         "documentation",
-        "repo",
-        "envs"
+        "instances"
       ]
     },
     "DependencyGraph": {
@@ -197,6 +223,15 @@
               "type": "null"
             }
           ]
+        },
+        "repository": {
+          "description": "The repo platform holding the place, by its index in\n`platform.documentation`; `null` for a place of the repo catalogue.\nIts paths are relative to that repository's layout root.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
         }
       },
       "required": [
@@ -223,9 +258,14 @@
       "type": "object",
       "properties": {
         "documentation": {
-          "$ref": "#/$defs/Documentation"
+          "description": "The documentation of `envs/<env>/` in each repo platform that has the\ndirectory, in their order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Documentation"
+          }
         },
         "instances": {
+          "description": "The ids of the env's instances on every cluster.",
           "type": "array",
           "items": {
             "type": "string"
@@ -430,15 +470,21 @@
       "type": "object",
       "properties": {
         "clusters": {
+          "description": "The clusters of every repo platform; a name is unique across them.",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/Cluster"
           }
         },
         "documentation": {
-          "$ref": "#/$defs/Documentation"
+          "description": "The documentation at the layout root of each repo platform, in the\norder their layout roots are given: a repo platform is known by its\nindex in this list.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Documentation"
+          }
         },
         "envs": {
+          "description": "The envs that have instances, merged by name across the repo platforms.",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/Env"

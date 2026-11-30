@@ -17,8 +17,9 @@ pub(super) static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// The documentation of the place `dir` (layout specification §11.1), with
-/// paths relative to the layout root `root`.
-pub(super) fn place(root: &Path, dir: &Path) -> Result<Documentation> {
+/// paths relative to the layout root `root` of the repo platform
+/// `repository`, or of the repo catalogue when `None`.
+pub(super) fn place(root: &Path, repository: Option<usize>, dir: &Path) -> Result<Documentation> {
     let docs_dir = dir.join("docs");
     let readme = document(root, &dir.join("README.md"))?;
     let mut docs = Vec::new();
@@ -38,6 +39,7 @@ pub(super) fn place(root: &Path, dir: &Path) -> Result<Documentation> {
     assets.sort();
     assets.dedup();
     Ok(Documentation {
+        repository,
         readme,
         docs,
         assets,
@@ -124,7 +126,7 @@ mod tests {
         for asset in ["img/flow.png", "img/shot.png", "img/unused.png"] {
             fs::write(app.join("docs").join(asset), "").unwrap();
         }
-        let documentation = place(root, &app).unwrap();
+        let documentation = place(root, None, &app).unwrap();
         assert_eq!(
             documentation.readme.map(|d| d.path),
             Some("apps/whoami/README.md".to_owned())
@@ -149,7 +151,8 @@ mod tests {
     #[test]
     fn an_undocumented_place_has_empty_documentation() {
         let dir = tempfile::tempdir().unwrap();
-        let documentation = place(dir.path(), dir.path()).unwrap();
+        let documentation = place(dir.path(), Some(0), dir.path()).unwrap();
+        assert_eq!(documentation.repository, Some(0));
         assert!(documentation.readme.is_none());
         assert!(documentation.docs.is_empty() && documentation.assets.is_empty());
     }

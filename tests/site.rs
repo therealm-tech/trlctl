@@ -41,6 +41,34 @@ fn creates_a_site_that_renders_the_layout_around_it() {
 }
 
 #[test]
+fn records_the_layout_root_of_every_repo_platform() {
+    let dir = tempfile::tempdir().unwrap();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args([
+            "docs",
+            "site",
+            "site",
+            "--catalog",
+            "gitops",
+            "--platform",
+            "gitops",
+            "--platform",
+            "edge",
+        ])
+        .assert()
+        .success();
+    let settings: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(dir.path().join("site/trlctl-site.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        settings["platform"],
+        serde_json::json!(["../gitops", "../edge"])
+    );
+}
+
+#[test]
 fn records_the_public_url_and_base() {
     let dir = tempfile::tempdir().unwrap();
     cargo_bin_cmd!("trlctl")

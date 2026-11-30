@@ -14,6 +14,9 @@ use common::copy_dir;
 struct Site {
     dir: TempDir,
     root: PathBuf,
+    /// The layout roots of the repo platforms; the worked example's alone
+    /// unless a test splits it.
+    platforms: Vec<PathBuf>,
     source_url: Option<String>,
     route_base: Option<RouteBase>,
 }
@@ -25,6 +28,7 @@ impl Site {
         copy_dir(Path::new("tests/fixtures/example"), &root);
         Self {
             dir,
+            platforms: vec![root.clone()],
             root,
             source_url: None,
             route_base: None,
@@ -46,12 +50,12 @@ impl Site {
         style: LinkStyle,
         clean: bool,
     ) -> anyhow::Result<Vec<PathBuf>> {
-        let model = export(&self.root, &self.root).unwrap();
+        let model = export(&self.root, &self.platforms)?;
         render(
             &model,
             &Options {
                 catalog: &self.root,
-                platform: &self.root,
+                platforms: &self.platforms,
                 templates,
                 link_style: style,
                 route_base: self.route_base.clone(),
@@ -838,4 +842,87 @@ fn lists_the_instances_of_an_app_that_has_several() {
     assert!(index.contains("<a href=\"/layout/guide/\">Repository guide</a>"));
     let cluster = site.read("clusters/nonprod-1/index.md");
     assert!(cluster.contains("## staging\n\n[Env page](/layout/envs/staging/)"));
+}
+
+/// The worked example split in two repo platforms sharing its catalogue:
+/// `prod-eu-1` moves to `edge`, a repository of its own on GitHub, with an
+/// `envs/prod/` and a root `README.md` of its own.
+fn split(site: &mut Site) -> PathBuf {
+    repository(site, "https://github.com/org/gitops.git");
+    let edge = site.dir.path().join("edge");
+    fs::create_dir_all(edge.join("clusters")).unwrap();
+    fs::create_dir_all(edge.join("envs/prod")).unwrap();
+    fs::rename(
+        site.root.join("clusters/prod-eu-1"),
+        edge.join("clusters/prod-eu-1"),
+    )
+    .unwrap();
+    fs::write(
+        edge.join("clusters/prod-eu-1/cluster.yaml"),
+        "repo:\n  catalog:\n    url: https://github.com/org/gitops.git\n    revision: main\n  \
+         platform:\n    url: https://github.com/org/edge.git\n    revision: main\n",
+    )
+    .unwrap();
+    fs::write(
+        site.root.join("envs/prod/README.md"),
+        "# Prod\n\nSee [the Argo CD values](apps/argocd/values.yaml).\n",
+    )
+    .unwrap();
+    fs::write(
+        edge.join("envs/prod/README.md"),
+        "# Prod on the edge\n\nRead by [its cluster](../../clusters/prod-eu-1/cluster.yaml).\n",
+    )
+    .unwrap();
+    fs::write(edge.join("README.md"), "# Edge\n\nThe edge clusters.\n").unwrap();
+    site.platforms.push(edge.clone());
+    edge
+}
+
+#[test]
+fn renders_one_site_for_several_repo_platforms() {
+    let mut site = Site::new();
+    split(&mut site);
+    site.render(markdown(), LinkStyle::Files).unwrap();
+    let prod = site.read("envs/prod/index.md");
+    for expected in [
+        "See [the Argo CD values](https://github.com/org/gitops/blob/main/envs/prod/apps/argocd/values.yaml).",
+        "Read by [its cluster](https://github.com/org/edge/blob/main/clusters/prod-eu-1/cluster.yaml).",
+        "[mgmt-1](../../clusters/mgmt-1/index.md), [prod-eu-1](../../clusters/prod-eu-1/index.md)",
+    ] {
+        assert!(prod.contains(expected), "{expected} missing from {prod}");
+    }
+    for cluster in ["mgmt-1", "nonprod-1", "prod-eu-1"] {
+        assert!(
+            site.out()
+                .join(format!("clusters/{cluster}/index.md"))
+                .is_file()
+        );
+    }
+    let index = site.read("index.md");
+    assert!(index.contains("The edge clusters."), "{index}");
+    assert!(index.contains("[Edge](guide-2.md)"), "{index}");
+    assert!(site.read("guide-2.md").contains("The edge clusters."));
+}
+
+#[test]
+fn refuses_two_documents_rendering_to_one_page() {
+    let mut site = Site::new();
+    let edge = split(&mut site);
+    fs::create_dir_all(edge.join("docs")).unwrap();
+    fs::copy(
+        site.root.join("docs/adding-an-app.md"),
+        edge.join("docs/adding-an-app.md"),
+    )
+    .unwrap();
+    let error = site
+        .render(markdown(), LinkStyle::Files)
+        .unwrap_err()
+        .to_string();
+    for path in [
+        site.root.join("docs/adding-an-app.md"),
+        edge.join("docs/adding-an-app.md"),
+    ] {
+        assert!(error.contains(&path.display().to_string()), "{error}");
+    }
+    assert!(!site.out().join("docs").exists());
 }

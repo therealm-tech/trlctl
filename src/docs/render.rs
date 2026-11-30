@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use tracing::{debug, warn};
 
 use super::documentation::REFERENCE;
-use super::forge::{Forge, cluster_forges, forges};
+use super::forge::{Forge, Forges, cluster_forges, forges};
 use super::levels::levels;
 use super::model::Export;
 use crate::output::{self, unwritable};
@@ -107,7 +107,8 @@ const GUIDE: &str = "guide";
 
 pub struct Options<'a> {
     pub catalog: &'a Path,
-    pub platform: &'a Path,
+    /// The layout roots of the repo platforms, in the model's order.
+    pub platforms: &'a [PathBuf],
     pub templates: Templates,
     pub link_style: LinkStyle,
     /// With the `routes` style, links between pages are absolute routes under
@@ -121,10 +122,23 @@ pub struct Options<'a> {
     pub source_url: Option<&'a str>,
 }
 
+/// The repository a layout path is relative to: the repo catalogue, or a
+/// repo platform by its index in the model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Role {
     Catalog,
-    Platform,
+    Platform(usize),
+}
+
+impl Role {
+    /// The role of the place a `Documentation` of the model documents.
+    fn of(documentation: &Value) -> Self {
+        documentation
+            .get("repository")
+            .and_then(Value::as_u64)
+            .and_then(|index| usize::try_from(index).ok())
+            .map_or(Self::Catalog, Self::Platform)
+    }
 }
 
 /// What rendering needs to place pages and rewrite links, shared with the
@@ -140,11 +154,16 @@ struct Site {
     docs: BTreeMap<(Role, String), String>,
     /// Output paths of the `docs/` assets, by role and layout path.
     assets: BTreeMap<(Role, String), String>,
+    /// Which layout file each planned output comes from, to refuse two
+    /// files landing on one output.
+    sources: BTreeMap<String, (Role, String)>,
+    /// The outputs two layout files would land on.
+    collisions: Vec<String>,
     /// The layout roots, to tell a repository file from a broken link.
     catalog: PathBuf,
-    platform: PathBuf,
-    /// Where each role's repository files are read on their forge.
-    forges: (Option<Forge>, Option<Forge>),
+    platforms: Vec<PathBuf>,
+    /// Where each repository's files are read on their forge.
+    forges: Forges,
     /// The same for each cluster on its own, by cluster name.
     cluster_forges: BTreeMap<String, (Option<Forge>, Option<Forge>)>,
     /// Links to repository files left relative for want of a forge.
@@ -163,17 +182,16 @@ struct Page {
 /// # Errors
 ///
 /// When `out` is not empty and `clean` is not set, when it holds a layout
-/// root or sits where the layout reads files, when a template is invalid or
-/// fails to render, or when a file cannot be read or written.
+/// root or sits where the layout reads files, when two documentation files
+/// would render to one output, when a template is invalid or fails to
+/// render, or when a file cannot be read or written.
 pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
     let sources = template_sources(&options.templates)?;
     let extensions = extensions(&sources)?;
-    output::check(
-        options.out,
-        options.catalog,
-        options.platform,
-        options.clean,
-    )?;
+    let roots: Vec<&Path> = std::iter::once(options.catalog)
+        .chain(options.platforms.iter().map(PathBuf::as_path))
+        .collect();
+    output::check(options.out, &roots, options.clean)?;
     let mut json = serde_json::to_value(model)?;
     let mut site = Site {
         style: options.link_style,
@@ -182,14 +200,22 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
         place_pages: BTreeMap::new(),
         docs: BTreeMap::new(),
         assets: BTreeMap::new(),
+        sources: BTreeMap::new(),
+        collisions: Vec::new(),
         catalog: options.catalog.to_owned(),
-        platform: options.platform.to_owned(),
+        platforms: options.platforms.to_owned(),
         forges: forges(model, options.source_url),
         cluster_forges: cluster_forges(model, options.source_url),
         unlinked: AtomicUsize::new(0),
     };
     let planning = Planning::of(&options.templates);
     plan_documentation(&mut json, &extensions, planning, &mut site);
+    if !site.collisions.is_empty() {
+        bail!(
+            "two documentation files would render to one output: {}",
+            site.collisions.join("; ")
+        );
+    }
     let pages = plan_pages(&json, &extensions, planning, &mut site);
     let site = Arc::new(site);
     let env = environment(&sources, &site, &json)?;
@@ -213,10 +239,7 @@ pub fn render(model: &Export, options: &Options) -> Result<Vec<PathBuf>> {
         written.push(PathBuf::from(&page.output));
     }
     for ((role, path), output) in &site.assets {
-        let root = match role {
-            Role::Catalog => options.catalog,
-            Role::Platform => options.platform,
-        };
+        let root = site.root(*role);
         let target = options.out.join(output);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).with_context(|| unwritable(parent))?;
@@ -357,12 +380,21 @@ fn extensions(sources: &Sources) -> Result<BTreeMap<String, String>> {
     Ok(extensions)
 }
 
-/// Where a file of the layout lands in the output: the platform as it is,
-/// the catalogue under `catalog/`.
+/// Where a file of the layout lands in the output: a platform's as it is,
+/// the catalogue's under `catalog/`.
 fn mirror(role: Role, path: &str) -> String {
     match role {
         Role::Catalog => format!("catalog/{path}"),
-        Role::Platform => path.to_owned(),
+        Role::Platform(_) => path.to_owned(),
+    }
+}
+
+/// Where the guide page of a layout root's `README.md` lands: the first
+/// repo platform's at `guide`, the next ones' numbered from 2.
+fn guide_output(role: Role, doc_ext: &str) -> String {
+    match role {
+        Role::Platform(index) if index > 0 => format!("{GUIDE}-{}.{doc_ext}", index + 1),
+        _ => mirror(role, &format!("{GUIDE}.{doc_ext}")),
     }
 }
 
@@ -373,8 +405,9 @@ fn with_extension(path: &str, ext: &str) -> String {
     }
 }
 
-/// Annotates every document of the model with its `role`, its `title` and
-/// the `output` path of its page, and records the documents and assets.
+/// Annotates every document of the model with its `role`, `repository`,
+/// `title`, `source` and the `output` path of its page, and records the
+/// documents and assets.
 fn plan_documentation(
     json: &mut Value,
     extensions: &BTreeMap<String, String>,
@@ -382,67 +415,63 @@ fn plan_documentation(
     site: &mut Site,
 ) {
     let doc_ext = &extensions["doc"];
-    if let Some(documentation) = json.pointer_mut("/catalog/documentation") {
-        annotate_documentation(documentation, Role::Catalog, doc_ext, site);
-    }
-    for app in members(json, "/catalog/apps") {
-        if let Some(documentation) = app.get_mut("documentation") {
-            annotate_documentation(documentation, Role::Catalog, doc_ext, site);
-        }
-    }
-    if let Some(documentation) = json.pointer_mut("/platform/documentation") {
-        annotate_documentation(documentation, Role::Platform, doc_ext, site);
-    }
-    for env in members(json, "/platform/envs") {
-        if let Some(documentation) = env.get_mut("documentation") {
-            annotate_documentation(documentation, Role::Platform, doc_ext, site);
-        }
+    let mut places: Vec<&mut Value> = Vec::new();
+    collect_documentation(json, &mut places);
+    for documentation in places {
+        annotate_documentation(documentation, doc_ext, site);
     }
     for cluster in members(json, "/platform/clusters") {
-        if let Some(documentation) = cluster.get_mut("documentation") {
-            annotate_documentation(documentation, Role::Platform, doc_ext, site);
-        }
+        let role = Role::of(cluster);
         if let Some(bootstrap) = cluster.get_mut("bootstrap").filter(|b| b.is_object()) {
-            let output = document_output(bootstrap, Role::Platform, doc_ext);
-            plan_document(bootstrap, Role::Platform, &output, site);
-        }
-        for env in members_of(cluster.get_mut("envs")) {
-            if let Some(documentation) = env.get_mut("documentation") {
-                annotate_documentation(documentation, Role::Platform, doc_ext, site);
-            }
-        }
-    }
-    for instance in members(json, "/instances") {
-        for level in instance
-            .get_mut("documentation")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            let role = if level.get("level").and_then(Value::as_str) == Some("catalogue") {
-                Role::Catalog
-            } else {
-                Role::Platform
-            };
-            if let Some(documentation) = level.get_mut("documentation") {
-                annotate_documentation(documentation, role, doc_ext, site);
-            }
+            let output = document_output(bootstrap, role, doc_ext);
+            plan_document(bootstrap, role, &output, site);
         }
     }
     if planning == Planning::Compact {
-        for (pointer, role) in [
-            ("/catalog/documentation/readme", Role::Catalog),
-            ("/platform/documentation/readme", Role::Platform),
-        ] {
-            if let Some(readme) = json.pointer_mut(pointer) {
-                plan_document(
-                    readme,
-                    role,
-                    &mirror(role, &format!("{GUIDE}.{doc_ext}")),
-                    site,
-                );
+        let Some(object) = json.as_object_mut() else {
+            return;
+        };
+        let mut roots: Vec<&mut Value> = Vec::new();
+        for (key, value) in object.iter_mut() {
+            match (key.as_str(), value.get_mut("documentation")) {
+                ("platform", Some(Value::Array(items))) => roots.extend(items.iter_mut()),
+                ("catalog", Some(documentation)) if documentation.is_object() => {
+                    roots.push(documentation);
+                }
+                _ => {}
             }
         }
+        for documentation in roots {
+            let role = Role::of(documentation);
+            if let Some(readme) = documentation.get_mut("readme").filter(|r| r.is_object()) {
+                plan_document(readme, role, &guide_output(role, doc_ext), site);
+            }
+        }
+    }
+}
+
+/// Every `Documentation` of the model: an object with `readme`, `docs` and
+/// `assets`.
+fn collect_documentation<'a>(value: &'a mut Value, out: &mut Vec<&'a mut Value>) {
+    match value {
+        Value::Object(object)
+            if ["readme", "docs", "assets"]
+                .iter()
+                .all(|key| object.contains_key(*key)) =>
+        {
+            out.push(value);
+        }
+        Value::Object(object) => {
+            for child in object.values_mut() {
+                collect_documentation(child, out);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_documentation(item, out);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -457,9 +486,10 @@ fn members_of(value: Option<&mut Value>) -> impl Iterator<Item = &mut Value> {
         .flat_map(|object| object.values_mut())
 }
 
-fn annotate_documentation(documentation: &mut Value, role: Role, doc_ext: &str, site: &mut Site) {
+fn annotate_documentation(documentation: &mut Value, doc_ext: &str, site: &mut Site) {
+    let role = Role::of(documentation);
     if let Some(readme) = documentation.get_mut("readme") {
-        annotate_document(readme, role, None);
+        annotate_document(readme, role, None, site);
     }
     for doc in documentation
         .get_mut("docs")
@@ -477,8 +507,9 @@ fn annotate_documentation(documentation: &mut Value, role: Role, doc_ext: &str, 
         .flatten()
         .filter_map(Value::as_str)
     {
-        site.assets
-            .insert((role, asset.to_owned()), mirror(role, asset));
+        let output = mirror(role, asset);
+        site.claim(role, asset, &output);
+        site.assets.insert((role, asset.to_owned()), output);
     }
 }
 
@@ -492,12 +523,13 @@ fn document_output(doc: &Value, role: Role, doc_ext: &str) -> String {
 /// Gives the document a page at `output`, where links to its file lead.
 fn plan_document(doc: &mut Value, role: Role, output: &str, site: &mut Site) {
     if let Some(path) = doc.get("path").and_then(Value::as_str) {
+        site.claim(role, path, output);
         site.docs.insert((role, path.to_owned()), output.to_owned());
     }
-    annotate_document(doc, role, Some(output.to_owned()));
+    annotate_document(doc, role, Some(output.to_owned()), site);
 }
 
-fn annotate_document(doc: &mut Value, role: Role, output: Option<String>) {
+fn annotate_document(doc: &mut Value, role: Role, output: Option<String>, site: &Site) {
     let Some(object) = doc.as_object_mut() else {
         return;
     };
@@ -512,11 +544,17 @@ fn annotate_document(doc: &mut Value, role: Role, output: Option<String>) {
             .and_then(|path| Path::new(path).file_stem())
             .map(|stem| stem.to_string_lossy().into_owned())
     });
-    let role = match role {
-        Role::Catalog => "catalog",
-        Role::Platform => "platform",
+    let source = object
+        .get("path")
+        .and_then(Value::as_str)
+        .and_then(|path| Some(site.forge(role)?.link(path, false)));
+    let (name, repository) = match role {
+        Role::Catalog => ("catalog", Value::Null),
+        Role::Platform(index) => ("platform", Value::from(index)),
     };
-    object.insert("role".to_owned(), Value::from(role));
+    object.insert("role".to_owned(), Value::from(name));
+    object.insert("repository".to_owned(), repository);
+    object.insert("source".to_owned(), source.map_or(Value::Null, Value::from));
     object.insert("title".to_owned(), title.map_or(Value::Null, Value::from));
     object.insert("output".to_owned(), output.map_or(Value::Null, Value::from));
 }
@@ -544,13 +582,13 @@ struct Planner<'a> {
 
 impl Planner<'_> {
     /// Plans the page of `kind` named `name` at `dir`, unless no template
-    /// renders that kind; `place` is the layout directory it documents.
+    /// renders that kind; `places` are the layout directories it documents.
     fn add(
         &mut self,
         kind: &'static str,
         name: &str,
         dir: &str,
-        place: (Role, String),
+        places: Vec<(Role, String)>,
         title: String,
         object: Option<(&str, Value)>,
     ) {
@@ -565,7 +603,9 @@ impl Planner<'_> {
         self.site
             .pages
             .insert((kind.to_owned(), name.to_owned()), output.clone());
-        self.site.place_pages.insert(place, output.clone());
+        for place in places {
+            self.site.place_pages.insert(place, output.clone());
+        }
         let mut context = page_context(kind, &output, Value::from(title));
         if let Some((key, value)) = object {
             context.insert(key.to_owned(), value);
@@ -588,7 +628,7 @@ impl Planner<'_> {
         name: &str,
         target: &str,
         target_name: &str,
-        places: &[String],
+        places: &[(Role, String)],
     ) {
         let Some(output) = self
             .site
@@ -599,9 +639,7 @@ impl Planner<'_> {
             return;
         };
         for place in places {
-            self.site
-                .place_pages
-                .insert((Role::Platform, place.clone()), output.clone());
+            self.site.place_pages.insert(place.clone(), output.clone());
         }
         self.site
             .pages
@@ -619,9 +657,18 @@ fn page_context(kind: &str, output: &str, title: Value) -> Map<String, Value> {
     context
 }
 
+/// The `Documentation` objects of a place: one, or one per repo platform.
+fn documentations(documentation: Option<&Value>) -> Vec<&Value> {
+    match documentation {
+        Some(Value::Array(items)) => items.iter().collect(),
+        Some(documentation) => vec![documentation],
+        None => Vec::new(),
+    }
+}
+
 /// Whether a place has a `README.md` or a `docs/` document.
 fn documented(documentation: Option<&Value>) -> bool {
-    documentation.is_some_and(|d| {
+    documentations(documentation).into_iter().any(|d| {
         d.get("readme").is_some_and(|r| !r.is_null())
             || d.get("docs")
                 .and_then(Value::as_array)
@@ -630,19 +677,22 @@ fn documented(documentation: Option<&Value>) -> bool {
 }
 
 fn instance_count(json: &Value, app: &str) -> usize {
-    json.pointer(&format!(
-        "/catalog/apps/{}/instances",
-        app.replace('~', "~0").replace('/', "~1")
-    ))
-    .and_then(Value::as_array)
-    .map_or(0, Vec::len)
+    json.pointer(&format!("/catalog/apps/{}/instances", escape(app)))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len)
 }
 
-/// The title of a place's page: its `README.md`'s first heading, if any.
+/// `key` as a JSON Pointer token.
+fn escape(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
+/// The title of a place's page: the first heading of its first `README.md`
+/// that has one, if any.
 fn readme_title(documentation: Option<&Value>) -> Option<String> {
-    documentation
-        .and_then(|d| d.pointer("/readme/title"))
-        .and_then(Value::as_str)
+    documentations(documentation)
+        .into_iter()
+        .find_map(|d| d.pointer("/readme/title").and_then(Value::as_str))
         .map(ToOwned::to_owned)
 }
 
@@ -657,32 +707,29 @@ fn plan_pages(
         site,
         pages: Vec::new(),
     };
+    let platforms: Vec<Role> = (0..json
+        .pointer("/platform/documentation")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len))
+        .map(Role::Platform)
+        .collect();
     let index_title = readme_title(json.pointer("/platform/documentation"))
         .unwrap_or_else(|| "GitOps layout".to_owned());
     planner.add(
         "index",
         "",
         "",
-        (Role::Platform, String::new()),
+        platforms
+            .iter()
+            .map(|role| (*role, String::new()))
+            .collect(),
         index_title,
         None,
     );
-    for (kind, pointer, prefix, role, layout_prefix) in [
-        (
-            "app",
-            "/catalog/apps",
-            "catalog/apps",
-            Role::Catalog,
-            "apps",
-        ),
-        ("env", "/platform/envs", "envs", Role::Platform, "envs"),
-        (
-            "cluster",
-            "/platform/clusters",
-            "clusters",
-            Role::Platform,
-            "clusters",
-        ),
+    for (kind, pointer, prefix, layout_prefix) in [
+        ("app", "/catalog/apps", "catalog/apps", "apps"),
+        ("env", "/platform/envs", "envs", "envs"),
+        ("cluster", "/platform/clusters", "clusters", "clusters"),
     ] {
         let entries = object_entries(json, pointer);
         let several = entries.len() > 1;
@@ -696,11 +743,20 @@ fn plan_pages(
                 continue;
             }
             let title = readme_title(value.get("documentation")).unwrap_or_else(|| name.clone());
+            let place = format!("{layout_prefix}/{name}");
+            let places = match kind {
+                "app" => vec![(Role::Catalog, place)],
+                "env" => platforms
+                    .iter()
+                    .map(|role| (*role, place.clone()))
+                    .collect(),
+                _ => vec![(Role::of(&value), place)],
+            };
             planner.add(
                 kind,
                 &name,
                 &format!("{prefix}/{name}"),
-                (role, format!("{layout_prefix}/{name}")),
+                places,
                 title,
                 Some((kind, named(&value, "name", &name))),
             );
@@ -714,6 +770,9 @@ fn plan_pages(
                 .unwrap_or_default()
         };
         let (cluster, env, app) = (field("cluster"), field("env"), field("app"));
+        let role = json
+            .pointer(&format!("/platform/clusters/{}", escape(cluster)))
+            .map_or(Role::Catalog, Role::of);
         let instances = format!("clusters/{cluster}/envs/{env}/apps/{app}");
         let dir = format!("{instances}/{}", field("instance"));
         if planning == Planning::Compact && instance_count(json, app) == 1 {
@@ -724,7 +783,8 @@ fn plan_pages(
                 format!("clusters/{cluster}/apps/{app}"),
                 instances,
                 dir,
-            ];
+            ]
+            .map(|place| (role, place));
             planner.alias("instance", &id, "app", app, &places);
             continue;
         }
@@ -732,7 +792,7 @@ fn plan_pages(
             "instance",
             &id,
             &dir,
-            (Role::Platform, dir.clone()),
+            vec![(role, dir.clone())],
             id.clone(),
             Some(("instance", named(&instance, "id", &id))),
         );
@@ -928,11 +988,10 @@ fn markdown_filter(
             .map(ToOwned::to_owned)
             .unwrap_or_default())
     };
-    let (content, path, role) = (text("content")?, text("path")?, text("role")?);
-    let role = if role == "catalog" {
-        Role::Catalog
-    } else {
-        Role::Platform
+    let (content, path) = (text("content")?, text("path")?);
+    let role = match doc.get_attr("repository")?.as_usize() {
+        Some(index) => Role::Platform(index),
+        None => Role::Catalog,
     };
     let page = current_output(state)?;
     let content = rewrite_links(&content, &path, role, &page, site);
@@ -1046,19 +1105,54 @@ impl Site {
     /// `role`, when it exists there; `None` for a broken link, or a file of a
     /// repository with no forge known.
     fn source_link(&self, role: Role, path: &str) -> Option<String> {
-        let (root, forge) = match role {
-            Role::Catalog => (&self.catalog, &self.forges.0),
-            Role::Platform => (&self.platform, &self.forges.1),
-        };
-        let target = root.join(path);
+        let target = self.root(role).join(path);
         if path.is_empty() || !target.exists() {
             return None;
         }
-        let Some(forge) = forge else {
+        let Some(forge) = self.forge(role) else {
             self.unlinked.fetch_add(1, Ordering::Relaxed);
             return None;
         };
         Some(forge.link(path, target.is_dir()))
+    }
+
+    /// The layout root of `role`.
+    fn root(&self, role: Role) -> &Path {
+        match role {
+            Role::Catalog => &self.catalog,
+            Role::Platform(index) => self
+                .platforms
+                .get(index)
+                .map_or(Path::new(""), PathBuf::as_path),
+        }
+    }
+
+    /// Where the files of `role` are read on their forge.
+    fn forge(&self, role: Role) -> Option<&Forge> {
+        match role {
+            Role::Catalog => self.forges.catalog.as_ref(),
+            Role::Platform(index) => self.forges.platforms.get(index)?.as_ref(),
+        }
+    }
+
+    /// Records that the layout file `path` of `role` lands on `output`, and
+    /// a collision when another one already does.
+    fn claim(&mut self, role: Role, path: &str, output: &str) {
+        match self.sources.get(output) {
+            Some(claimed) if *claimed != (role, path.to_owned()) => {
+                let (other_role, other_path) = claimed.clone();
+                self.collisions.push(format!(
+                    "{} and {} to {output}",
+                    self.root(other_role).join(other_path).display(),
+                    self.root(role).join(path).display()
+                ));
+            }
+            Some(_) => {}
+            None => {
+                self.sources
+                    .insert(output.to_owned(), (role, path.to_owned()));
+            }
+        }
     }
 
     /// The forge URL of `path`, a directory when it ends with `/` or is the
@@ -1194,15 +1288,10 @@ fn passthrough(page: &Page, site: &Site) -> Result<String> {
         .get("doc")
         .context("document page without document")?;
     let text = |key: &str| doc.get(key).and_then(Value::as_str).unwrap_or_default();
-    let role = if text("role") == "catalog" {
-        Role::Catalog
-    } else {
-        Role::Platform
-    };
     Ok(rewrite_links(
         text("content"),
         text("path"),
-        role,
+        Role::of(doc),
         &page.output,
         site,
     ))
@@ -1213,7 +1302,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{
-        Forge, LinkStyle, RouteBase, Site, before_heading, first_heading, headings, name_self_links,
+        Forge, Forges, LinkStyle, RouteBase, Site, before_heading, first_heading, headings,
+        name_self_links,
     };
     use crate::docs::model::Repo;
 
@@ -1225,9 +1315,11 @@ mod tests {
             place_pages: BTreeMap::new(),
             docs: BTreeMap::new(),
             assets: BTreeMap::new(),
+            sources: BTreeMap::new(),
+            collisions: Vec::new(),
             catalog: std::path::PathBuf::new(),
-            platform: std::path::PathBuf::new(),
-            forges: (None, None),
+            platforms: Vec::new(),
+            forges: Forges::default(),
             cluster_forges: BTreeMap::new(),
             unlinked: std::sync::atomic::AtomicUsize::new(0),
         }

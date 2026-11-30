@@ -28,8 +28,9 @@ failing on a broken internal link.
 
 ## Configure it
 
-`trlctl-site.json` holds the site's title, the layout roots (`catalog` and
-`platform`, relative to this directory), and its public URL (`site`) and base
+`trlctl-site.json` holds the site's title, the layout roots (`catalog`, and
+`platform`, a list when the clusters live in several repo platforms, relative
+to this directory), and its public URL (`site`) and base
 path (`base`) once it is served somewhere. `trlctl docs render --site .`,
 which `npm run render` runs, and `trlctl docs serve` read it.
 

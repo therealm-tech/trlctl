@@ -99,7 +99,7 @@ pub fn write(
     catalog: &Path,
     platform: &Path,
 ) -> Result<Vec<PathBuf>> {
-    output::check(out, catalog, platform, clean)?;
+    output::check(out, &[catalog, platform], clean)?;
     let mut folded = BTreeMap::new();
     for instance in rendered {
         for object in &instance.objects {

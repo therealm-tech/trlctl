@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 /// Bumped on every change a consumer of the previous model could break on.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// A layout, resolved: every instance with its effective configuration, and
 /// the documentation of every place the specification lets one document.
@@ -18,8 +18,8 @@ pub struct Export {
     pub schema_version: u32,
     /// The version of the layout specification the model follows.
     pub spec_version: String,
-    /// Whether both roles share one layout root, whose documentation is then
-    /// the platform's (layout specification §4).
+    /// Whether the repo catalogue shares its layout root with a repo
+    /// platform, whose documentation it then is (layout specification §4).
     pub shared_layout_root: bool,
     pub catalog: Catalog,
     pub platform: Platform,
@@ -57,8 +57,13 @@ pub struct CatalogApp {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Platform {
-    pub documentation: Documentation,
+    /// The documentation at the layout root of each repo platform, in the
+    /// order their layout roots are given: a repo platform is known by its
+    /// index in this list.
+    pub documentation: Vec<Documentation>,
+    /// The envs that have instances, merged by name across the repo platforms.
     pub envs: BTreeMap<String, Env>,
+    /// The clusters of every repo platform; a name is unique across them.
     pub clusters: BTreeMap<String, Cluster>,
 }
 
@@ -66,7 +71,10 @@ pub struct Platform {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Env {
-    pub documentation: Documentation,
+    /// The documentation of `envs/<env>/` in each repo platform that has the
+    /// directory, in their order.
+    pub documentation: Vec<Documentation>,
+    /// The ids of the env's instances on every cluster.
     pub instances: Vec<String>,
 }
 
@@ -74,10 +82,21 @@ pub struct Env {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Cluster {
+    /// The repo platform the cluster's directory is in.
+    pub repository: usize,
     pub documentation: Documentation,
     pub bootstrap: Option<Document>,
     pub repo: Repos,
-    pub envs: BTreeMap<String, Env>,
+    pub envs: BTreeMap<String, ClusterEnv>,
+}
+
+/// An env as one cluster runs it.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterEnv {
+    pub documentation: Documentation,
+    pub instances: Vec<String>,
 }
 
 /// The repositories a `cluster.yaml` names, without credentials.
@@ -219,10 +238,14 @@ pub struct LevelDocumentation {
 
 /// The documentation of one place: its `README.md`, the Markdown documents
 /// of its `docs/`, and the other files of `docs/` those reference.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Documentation {
+    /// The repo platform holding the place, by its index in
+    /// `platform.documentation`; `null` for a place of the repo catalogue.
+    /// Its paths are relative to that repository's layout root.
+    pub repository: Option<usize>,
     pub readme: Option<Document>,
     pub docs: Vec<Document>,
     pub assets: Vec<String>,

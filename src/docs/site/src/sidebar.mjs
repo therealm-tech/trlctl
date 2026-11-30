@@ -17,8 +17,7 @@ function locate(route) {
 	const [first, second, third, fourth, fifth, sixth] = route;
 	const path = route.join("/");
 	if (route.length === 0) return { section: "Overview" };
-	if (path === "guide" || path === "catalog/guide")
-		return { section: "Guides" };
+	if (/^(catalog\/guide|guide(-\d+)?)$/.test(path)) return { section: "Guides" };
 	if (first === "catalog" && second === "apps" && third) {
 		return { section: "Apps", place: third, page: route.length === 3 };
 	}

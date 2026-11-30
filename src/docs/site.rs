@@ -45,7 +45,7 @@ pub struct Options<'a> {
     /// Where repository files are read, as a URL with `{path}` in it.
     pub source_url: Option<&'a str>,
     pub catalog: &'a Path,
-    pub platform: &'a Path,
+    pub platforms: &'a [PathBuf],
 }
 
 /// The file a site keeps its settings in, which `docs render --site` and
@@ -64,16 +64,33 @@ struct Settings<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     base: Option<String>,
     catalog: String,
-    platform: String,
+    platform: Roots,
     #[serde(rename = "sourceUrl", skip_serializing_if = "Option::is_none")]
     source_url: Option<&'a str>,
 }
 
+/// The layout roots of the repo platforms: one, or a list of them.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Roots {
+    One(PathBuf),
+    Several(Vec<PathBuf>),
+}
+
+impl Roots {
+    fn into_vec(self) -> Vec<PathBuf> {
+        match self {
+            Self::One(root) => vec![root],
+            Self::Several(roots) => roots,
+        }
+    }
+}
+
 /// The layout roots of a site, as its settings name them.
 #[derive(Debug, Deserialize)]
-struct Roots {
+struct Layout {
     catalog: PathBuf,
-    platform: PathBuf,
+    platform: Roots,
     #[serde(rename = "sourceUrl")]
     source_url: Option<String>,
 }
@@ -82,7 +99,7 @@ struct Roots {
 #[derive(Debug)]
 pub struct Site {
     pub catalog: PathBuf,
-    pub platform: PathBuf,
+    pub platforms: Vec<PathBuf>,
     /// The directory the pages are rendered into.
     pub out: PathBuf,
     /// Where repository files are read, as a URL with `{path}` in it.
@@ -94,7 +111,7 @@ pub struct Site {
 /// # Errors
 ///
 /// When `dir` holds no `trlctl-site.json`, or one without `catalog` and
-/// `platform`.
+/// `platform`, or whose `platform` is an empty list.
 pub fn load(dir: &Path) -> Result<Site> {
     let path = dir.join(SETTINGS);
     let text = fs::read_to_string(&path).with_context(|| {
@@ -104,17 +121,26 @@ pub fn load(dir: &Path) -> Result<Site> {
             dir.display()
         )
     })?;
-    let roots: Roots = serde_json::from_str(&text).with_context(|| {
+    let layout: Layout = serde_json::from_str(&text).with_context(|| {
         format!(
-            "{} must name the layout's `catalog` and `platform`",
+            "{} must name the layout's `catalog` and `platform`, a path or a list of paths",
             path.display()
         )
     })?;
+    let platforms: Vec<PathBuf> = layout
+        .platform
+        .into_vec()
+        .into_iter()
+        .map(|root| dir.join(root))
+        .collect();
+    if platforms.is_empty() {
+        bail!("{} names no `platform`", path.display());
+    }
     Ok(Site {
-        catalog: dir.join(roots.catalog),
-        platform: dir.join(roots.platform),
+        catalog: dir.join(layout.catalog),
+        platforms,
         out: dir.join(LAYOUT_DIR),
-        source_url: roots.source_url,
+        source_url: layout.source_url,
     })
 }
 
@@ -148,12 +174,21 @@ pub fn scaffold(options: &Options) -> Result<Vec<PathBuf>> {
             .to_string_lossy()
             .replace('\\', "/"))
     };
+    let platforms = options
+        .platforms
+        .iter()
+        .map(|platform| Ok(PathBuf::from(root(platform)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let platform = match <[PathBuf; 1]>::try_from(platforms) {
+        Ok([one]) => Roots::One(one),
+        Err(several) => Roots::Several(several),
+    };
     let settings = serde_json::to_string_pretty(&Settings {
         title: options.title,
         site: options.site,
         base,
         catalog: root(options.catalog)?,
-        platform: root(options.platform)?,
+        platform,
         source_url: options.source_url,
     })? + "\n";
     let mut written = Vec::new();
@@ -215,9 +250,34 @@ fn relative_to(from: &Path, to: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::relative_to;
+    use super::{SETTINGS, load, relative_to};
+
+    #[test]
+    fn reads_one_layout_root_or_a_list_of_them_for_the_repo_platforms() {
+        let dir = tempfile::tempdir().unwrap();
+        for (platform, expected) in [
+            (r#""..""#, vec![".."]),
+            (r#"["..", "../../edge"]"#, vec!["..", "../../edge"]),
+        ] {
+            fs::write(
+                dir.path().join(SETTINGS),
+                format!(r#"{{"title": "t", "catalog": "..", "platform": {platform}}}"#),
+            )
+            .unwrap();
+            let site = load(dir.path()).unwrap();
+            let expected: Vec<PathBuf> = expected.iter().map(|p| dir.path().join(p)).collect();
+            assert_eq!(site.platforms, expected);
+        }
+        fs::write(
+            dir.path().join(SETTINGS),
+            r#"{"title": "t", "catalog": "..", "platform": []}"#,
+        )
+        .unwrap();
+        assert!(load(dir.path()).is_err());
+    }
 
     #[test]
     fn relates_the_layout_roots_to_the_site() {

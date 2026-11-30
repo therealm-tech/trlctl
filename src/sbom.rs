@@ -69,7 +69,7 @@ pub fn write(
     catalog: &Path,
     platform: &Path,
 ) -> Result<Vec<PathBuf>> {
-    output::check(out, catalog, platform, clean)?;
+    output::check(out, &[catalog, platform], clean)?;
     output::prepare(out, clean)?;
     let mut written = Vec::new();
     for (cluster, bom) in documents {

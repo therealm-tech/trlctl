@@ -3,15 +3,15 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde_yaml_ng::{Mapping, Value};
 use tracing::{debug, warn};
 
 use super::documentation::{document, place};
 use super::model::{
-    Catalog, CatalogApp, Cluster, DependencyGraph, Edge, Env, Export, HistoryStep, Instance, Level,
-    LevelDocumentation, LevelFile, ManifestObject, Platform, Repo, Repos, Resolved, SCHEMA_VERSION,
-    Source,
+    Catalog, CatalogApp, Cluster, ClusterEnv, DependencyGraph, Documentation, Edge, Env, Export,
+    HistoryStep, Instance, Level, LevelDocumentation, LevelFile, ManifestObject, Platform, Repo,
+    Repos, Resolved, SCHEMA_VERSION, Source,
 };
 use crate::SPEC_VERSION;
 use crate::render::objects::from_yaml;
@@ -42,32 +42,60 @@ impl fmt::Display for InvalidLayout {
 impl std::error::Error for InvalidLayout {}
 
 /// Resolves the layout whose repo catalogue is at `catalog` and repo
-/// platform at `platform` into its documentation model.
+/// platforms at `platforms` into its documentation model.
 ///
 /// # Errors
 ///
 /// [`InvalidLayout`], holding the errors, when `trlctl validate` would fail
-/// on the layout; any other error when a file of either layout cannot be read.
-pub fn export(catalog: &Path, platform: &Path) -> Result<Export> {
-    let errors: Vec<Finding> = validate(catalog, platform)?
-        .into_iter()
-        .filter(Finding::is_error)
-        .collect();
+/// on the catalogue and one of the repo platforms; an error when no repo
+/// platform is given, when two repo platforms hold a cluster of the same
+/// name, or when a file of the layout cannot be read.
+pub fn export(catalog: &Path, platforms: &[impl AsRef<Path>]) -> Result<Export> {
+    let platforms: Vec<&Path> = platforms.iter().map(AsRef::as_ref).collect();
+    if platforms.is_empty() {
+        bail!("no repo platform given");
+    }
+    let mut errors: Vec<Finding> = Vec::new();
+    for platform in &platforms {
+        for finding in validate(catalog, platform)?
+            .into_iter()
+            .filter(Finding::is_error)
+        {
+            let finding = located(finding, platform, platforms.len());
+            if !errors.contains(&finding) {
+                errors.push(finding);
+            }
+        }
+    }
     if !errors.is_empty() {
         return Err(InvalidLayout(errors).into());
     }
-    Walk { catalog, platform }.export()
+    Walk { catalog, platforms }.export()
+}
+
+/// A finding on a file of the repo platform `platform`, its path prefixed
+/// with the platform's layout root when there are several to tell apart.
+fn located(mut finding: Finding, platform: &Path, count: usize) -> Finding {
+    let in_platform = ["envs", "clusters"]
+        .iter()
+        .any(|dir| finding.file == *dir || finding.file.starts_with(&format!("{dir}/")));
+    if count > 1 && in_platform {
+        finding.file = platform.join(&finding.file).display().to_string();
+    }
+    finding
 }
 
 struct Walk<'a> {
     catalog: &'a Path,
-    platform: &'a Path,
+    /// The layout roots of the repo platforms, by index.
+    platforms: Vec<&'a Path>,
 }
 
 /// The level files read once and shared by every instance.
 struct Levels {
     apps: BTreeMap<String, LevelFiles>,
-    envs: BTreeMap<String, BTreeMap<String, LevelFiles>>,
+    /// The env levels of each repo platform, by index, then env and app.
+    envs: Vec<BTreeMap<String, BTreeMap<String, LevelFiles>>>,
 }
 
 /// One level of an instance: where its files are, and what they hold.
@@ -85,24 +113,59 @@ struct Pending {
     entries: Vec<Entry>,
 }
 
+/// A cluster as the walk finds it: its name, the repo platform holding it,
+/// and its directory.
+struct ClusterDir<'a> {
+    name: &'a str,
+    repository: usize,
+    dir: &'a Path,
+}
+
 impl Walk<'_> {
     fn export(&self) -> Result<Export> {
-        let shared = shared_root(self.catalog, self.platform);
+        let shared = self
+            .platforms
+            .iter()
+            .any(|platform| same_dir(self.catalog, platform));
         let mut levels = Levels {
             apps: catalogue_levels(self.catalog)?,
-            envs: BTreeMap::new(),
+            envs: Vec::new(),
         };
-        let mut env_docs = BTreeMap::new();
-        for (env, env_dir) in subdirectories(&self.platform.join("envs"))? {
-            env_docs.insert(env.clone(), place(self.platform, &env_dir)?);
-            let env_levels = levels_of(&env_dir.join("apps"), self.platform)?;
-            levels.envs.insert(env, env_levels);
+        let mut root_docs = Vec::new();
+        let mut env_docs: BTreeMap<String, Vec<Documentation>> = BTreeMap::new();
+        for (repository, platform) in self.platforms.iter().enumerate() {
+            root_docs.push(place(platform, Some(repository), platform)?);
+            let mut envs = BTreeMap::new();
+            for (env, env_dir) in subdirectories(&platform.join("envs"))? {
+                env_docs.entry(env.clone()).or_default().push(place(
+                    platform,
+                    Some(repository),
+                    &env_dir,
+                )?);
+                envs.insert(env, levels_of(&env_dir.join("apps"), platform)?);
+            }
+            levels.envs.push(envs);
         }
         let mut clusters = BTreeMap::new();
+        let mut homes: BTreeMap<String, usize> = BTreeMap::new();
         let mut pending = Vec::new();
-        for (name, cluster_dir) in subdirectories(&self.platform.join("clusters"))? {
-            let cluster = self.cluster(&name, &cluster_dir, &levels, &mut pending)?;
-            clusters.insert(name, cluster);
+        for (repository, platform) in self.platforms.iter().enumerate() {
+            for (name, dir) in subdirectories(&platform.join("clusters"))? {
+                if let Some(other) = homes.insert(name.clone(), repository) {
+                    bail!(
+                        "two repo platforms hold a cluster named `{name}`: {} and {}",
+                        self.platforms[other].display(),
+                        platform.display()
+                    );
+                }
+                let at = ClusterDir {
+                    name: &name,
+                    repository,
+                    dir: &dir,
+                };
+                let cluster = self.cluster(&at, &levels, &mut pending)?;
+                clusters.insert(name, cluster);
+            }
         }
         let instances = finish(pending);
         Ok(Export {
@@ -113,12 +176,12 @@ impl Walk<'_> {
                 documentation: if shared {
                     None
                 } else {
-                    Some(place(self.catalog, self.catalog)?)
+                    Some(place(self.catalog, None, self.catalog)?)
                 },
                 apps: self.catalog_apps(&levels, &instances)?,
             },
             platform: Platform {
-                documentation: place(self.platform, self.platform)?,
+                documentation: root_docs,
                 envs: env_index(&instances, env_docs),
                 clusters,
             },
@@ -129,41 +192,43 @@ impl Walk<'_> {
 
     fn cluster(
         &self,
-        name: &str,
-        cluster_dir: &Path,
+        at: &ClusterDir,
         levels: &Levels,
         pending: &mut Vec<Pending>,
     ) -> Result<Cluster> {
-        let cluster_apps = levels_of(&cluster_dir.join("apps"), self.platform)?;
-        let repos = repos(cluster_dir)?;
+        let (name, repository) = (at.name, Some(at.repository));
+        let platform = self.platforms[at.repository];
+        let cluster_apps = levels_of(&at.dir.join("apps"), platform)?;
+        let repos = repos(at.dir)?;
         let mut envs = BTreeMap::new();
-        for (env, env_dir) in subdirectories(&cluster_dir.join("envs"))? {
+        for (env, env_dir) in subdirectories(&at.dir.join("envs"))? {
             let mut in_env = Vec::new();
             for (app, app_dir) in subdirectories(&env_dir.join("apps"))? {
                 for (instance, dir) in subdirectories(&app_dir)? {
                     if !is_file(&dir.join("app.yaml"))? {
                         continue;
                     }
-                    let own = level_files(self.platform, &dir, &mut Findings::default())?;
+                    let own = level_files(platform, &dir, &mut Findings::default())?;
                     let names = [name, env.as_str(), app.as_str(), instance.as_str()];
-                    let dirs = self.level_dirs(names, levels, &cluster_apps, &own);
-                    in_env.push(self.instance(names, &dirs, &repos)?);
+                    let dirs = self.level_dirs(at.repository, names, levels, &cluster_apps, &own);
+                    in_env.push(self.instance(at.repository, names, &dirs, &repos)?);
                 }
             }
             if in_env.is_empty() {
                 continue;
             }
             resolve_dependencies(&mut in_env);
-            let env_model = Env {
-                documentation: place(self.platform, &env_dir)?,
+            let env_model = ClusterEnv {
+                documentation: place(platform, repository, &env_dir)?,
                 instances: in_env.iter().map(|p| p.id.clone()).collect(),
             };
             envs.insert(env, env_model);
             pending.extend(in_env);
         }
         Ok(Cluster {
-            documentation: place(self.platform, cluster_dir)?,
-            bootstrap: document(self.platform, &cluster_dir.join("BOOTSTRAP.md"))?,
+            repository: at.repository,
+            documentation: place(platform, repository, at.dir)?,
+            bootstrap: document(platform, &at.dir.join("BOOTSTRAP.md"))?,
             repo: repos,
             envs,
         })
@@ -172,11 +237,13 @@ impl Walk<'_> {
     /// The levels of an instance that have a directory, least specific first.
     fn level_dirs<'a>(
         &'a self,
+        repository: usize,
         [cluster, env, app, instance]: [&str; 4],
         levels: &'a Levels,
         cluster_apps: &'a BTreeMap<String, LevelFiles>,
         own: &'a LevelFiles,
     ) -> Vec<LevelDir<'a>> {
+        let platform = self.platforms[repository];
         let level = |level, root, dir, files| LevelDir {
             level,
             root,
@@ -188,17 +255,20 @@ impl Walk<'_> {
                 .apps
                 .get(app)
                 .map(|f| level(Level::Catalogue, self.catalog, format!("apps/{app}"), f)),
-            levels.envs.get(env).and_then(|l| l.get(app)).map(|f| {
-                let dir = format!("envs/{env}/apps/{app}");
-                level(Level::Env, self.platform, dir, f)
-            }),
+            levels.envs[repository]
+                .get(env)
+                .and_then(|l| l.get(app))
+                .map(|f| {
+                    let dir = format!("envs/{env}/apps/{app}");
+                    level(Level::Env, platform, dir, f)
+                }),
             cluster_apps.get(app).map(|f| {
                 let dir = format!("clusters/{cluster}/apps/{app}");
-                level(Level::ClusterApp, self.platform, dir, f)
+                level(Level::ClusterApp, platform, dir, f)
             }),
             Some(level(
                 Level::Instance,
-                self.platform,
+                platform,
                 format!("clusters/{cluster}/envs/{env}/apps/{app}/{instance}"),
                 own,
             )),
@@ -225,7 +295,7 @@ impl Walk<'_> {
             apps.insert(
                 app.clone(),
                 CatalogApp {
-                    documentation: place(self.catalog, &dir)?,
+                    documentation: place(self.catalog, None, &dir)?,
                     extra_manifests: extra.clone(),
                     extra_manifest_objects: manifest_objects(self.catalog, &extra)?,
                     instances: ids,
@@ -237,6 +307,7 @@ impl Walk<'_> {
 
     fn instance(
         &self,
+        repository: usize,
         [cluster, env, app, instance]: [&str; 4],
         dirs: &[LevelDir],
         repos: &Repos,
@@ -268,6 +339,7 @@ impl Walk<'_> {
             }
         }
         let values = resolve(values_levels.iter().map(|(f, v, l)| (f.as_str(), *v, l)));
+        let platform = self.platforms[repository];
         let mut documentation = Vec::new();
         for level in [
             Level::Catalogue,
@@ -275,25 +347,27 @@ impl Walk<'_> {
             Level::ClusterApp,
             Level::Instance,
         ] {
-            let (root, dir) = match level {
-                Level::Catalogue => (self.catalog, format!("apps/{app}")),
-                Level::Env => (self.platform, format!("envs/{env}/apps/{app}")),
-                Level::ClusterApp => (self.platform, format!("clusters/{cluster}/apps/{app}")),
+            let (root, holder, dir) = match level {
+                Level::Catalogue => (self.catalog, None, format!("apps/{app}")),
+                Level::Env => (platform, Some(repository), format!("envs/{env}/apps/{app}")),
+                Level::ClusterApp => (
+                    platform,
+                    Some(repository),
+                    format!("clusters/{cluster}/apps/{app}"),
+                ),
                 Level::Instance => (
-                    self.platform,
+                    platform,
+                    Some(repository),
                     format!("clusters/{cluster}/envs/{env}/apps/{app}/{instance}"),
                 ),
             };
             documentation.push(LevelDocumentation {
                 level,
-                documentation: place(root, &root.join(dir))?,
+                documentation: place(root, holder, &root.join(dir))?,
             });
         }
         let instance_dir = format!("clusters/{cluster}/envs/{env}/apps/{app}/{instance}");
-        let manifests = yaml_files(
-            self.platform,
-            &self.platform.join(&instance_dir).join("manifests"),
-        )?;
+        let manifests = yaml_files(platform, &platform.join(&instance_dir).join("manifests"))?;
         let extra_manifests = if deploys_extra_manifests(&config.effective) {
             let dir = self.catalog.join("apps").join(app).join(EXTRA_MANIFESTS);
             yaml_files(self.catalog, &dir)?
@@ -301,7 +375,7 @@ impl Walk<'_> {
             Vec::new()
         };
         let extra_manifest_objects = manifest_objects(self.catalog, &extra_manifests)?;
-        let manifest_objects = manifest_objects(self.platform, &manifests)?;
+        let manifest_objects = manifest_objects(platform, &manifests)?;
         let id = format!("{cluster}/{env}/{app}/{instance}");
         debug!(%id, "instance resolved");
         Ok(Pending {
@@ -357,7 +431,7 @@ fn levels_of(dir: &Path, root: &Path) -> Result<BTreeMap<String, LevelFiles>> {
 /// cluster.
 fn env_index(
     instances: &BTreeMap<String, Instance>,
-    mut docs: BTreeMap<String, super::model::Documentation>,
+    mut docs: BTreeMap<String, Vec<Documentation>>,
 ) -> BTreeMap<String, Env> {
     let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, instance) in instances {
@@ -402,11 +476,12 @@ fn resolved(resolution: Resolution<Level>) -> Result<Resolved> {
     })
 }
 
-/// Layout specification §4: one directory holding both roles.
-fn shared_root(catalog: &Path, platform: &Path) -> bool {
-    match (fs::canonicalize(catalog), fs::canonicalize(platform)) {
-        (Ok(catalog), Ok(platform)) => catalog == platform,
-        _ => catalog == platform,
+/// Whether `a` and `b` name one directory: for the repo catalogue and a repo
+/// platform, one layout root holding both roles (layout specification §4).
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
     }
 }
 

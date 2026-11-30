@@ -42,16 +42,16 @@ pub fn check_cache(cache: &Path, out: &Path, catalog: &Path, platform: &Path) ->
     Ok(())
 }
 
-/// Refuses an `out` that would destroy or feed the layout, one holding a
-/// layout root or inside a directory the layout reads, and a non-empty `out`
-/// unless `clean` is set.
+/// Refuses an `out` that would destroy or feed the layout, one holding one
+/// of its layout `roots` or inside a directory the layout reads, and a
+/// non-empty `out` unless `clean` is set.
 ///
 /// # Errors
 ///
 /// In those cases, and when `out` or the current directory cannot be read.
-pub fn check(out: &Path, catalog: &Path, platform: &Path, clean: bool) -> Result<()> {
+pub fn check(out: &Path, roots: &[&Path], clean: bool) -> Result<()> {
     let absolute_out = absolute(out)?;
-    for root in [catalog, platform] {
+    for root in roots {
         let root = absolute(root)?;
         if root.starts_with(&absolute_out) {
             bail!(

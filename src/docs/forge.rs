@@ -122,32 +122,39 @@ fn prefix(path: &str) -> String {
     }
 }
 
-/// The forges of the two roles: from `template` when given, else from the
-/// repositories the clusters name.
+/// Where the files of each repository of a layout are read.
+#[derive(Debug, Default)]
+pub struct Forges {
+    pub catalog: Option<Forge>,
+    /// The forge of each repo platform, by its index in the model.
+    pub platforms: Vec<Option<Forge>>,
+}
+
+/// The forges of the repo catalogue and of each repo platform: from
+/// `template` when given, else from the repositories their clusters name.
 #[must_use]
-pub fn forges(model: &Export, template: Option<&str>) -> (Option<Forge>, Option<Forge>) {
+pub fn forges(model: &Export, template: Option<&str>) -> Forges {
     let clusters = || model.platform.clusters.values();
-    let catalog = || clusters().map(|cluster| &cluster.repo.catalog);
-    let platform = || clusters().map(|cluster| &cluster.repo.platform);
-    let common_path = |repos: Vec<&Repo>| {
-        let paths: BTreeSet<&str> = repos.iter().map(|repo| repo.path.as_str()).collect();
-        paths.into_iter().next().unwrap_or_default().to_owned()
+    let forge = |repos: Vec<&Repo>| match template {
+        Some(template) => {
+            let paths: BTreeSet<&str> = repos.iter().map(|repo| repo.path.as_str()).collect();
+            let path = paths.into_iter().next().unwrap_or_default();
+            Some(Forge::from_template(template, path))
+        }
+        None => Forge::from_clusters(repos),
     };
-    match template {
-        Some(template) => (
-            Some(Forge::from_template(
-                template,
-                &common_path(catalog().collect()),
-            )),
-            Some(Forge::from_template(
-                template,
-                &common_path(platform().collect()),
-            )),
-        ),
-        None => (
-            Forge::from_clusters(catalog()),
-            Forge::from_clusters(platform()),
-        ),
+    Forges {
+        catalog: forge(clusters().map(|cluster| &cluster.repo.catalog).collect()),
+        platforms: (0..model.platform.documentation.len())
+            .map(|index| {
+                forge(
+                    clusters()
+                        .filter(|cluster| cluster.repository == index)
+                        .map(|cluster| &cluster.repo.platform)
+                        .collect(),
+                )
+            })
+            .collect(),
     }
 }
 
