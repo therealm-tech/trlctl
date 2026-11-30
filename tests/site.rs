@@ -167,3 +167,73 @@ fn serve_asks_for_the_dependencies_first() {
         .code(2)
         .stderr(contains("run `npm ci` in it first"));
 }
+
+#[test]
+fn upgrades_the_files_trlctl_owns_in_a_site_an_older_release_created() {
+    let fixture = std::path::Path::new("tests/fixtures/site-1.0.1");
+    let dir = tempfile::tempdir().unwrap();
+    let site = dir.path().join("site");
+    copy_dir(fixture, &site);
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "site", "--upgrade", "site"])
+        .assert()
+        .success()
+        .stdout("site/src/layout.css\nsite/src/sidebar.mjs\n")
+        .stderr(contains(
+            "note: package.json, astro.config.mjs differ from what trlctl",
+        ));
+    assert_eq!(
+        fs::read_to_string(site.join("src/layout.css")).unwrap(),
+        include_str!("../src/docs/site/src/layout.css")
+    );
+    assert!(
+        fs::read_to_string(site.join("src/layout.css"))
+            .unwrap()
+            .contains(".tl-matrix")
+    );
+    assert_eq!(
+        fs::read_to_string(site.join("src/sidebar.mjs")).unwrap(),
+        include_str!("../src/docs/site/src/sidebar.mjs")
+    );
+    for own in [
+        "trlctl-site.json",
+        "package.json",
+        "astro.config.mjs",
+        ".gitignore",
+        "README.md",
+        "src/content/docs/index.md",
+    ] {
+        assert_eq!(
+            fs::read_to_string(site.join(own)).unwrap(),
+            fs::read_to_string(fixture.join(own)).unwrap(),
+            "{own} changed"
+        );
+    }
+    assert!(!site.join("package-lock.json").exists());
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "site", "--upgrade", "site"])
+        .assert()
+        .success()
+        .stdout("")
+        .stderr(contains("the files trlctl owns are up to date"));
+}
+
+#[test]
+fn upgrades_only_a_site_and_takes_no_creation_option() {
+    let dir = tempfile::tempdir().unwrap();
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "site", "--upgrade", "."])
+        .assert()
+        .code(2)
+        .stderr(contains("trlctl-site.json"));
+    assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+    cargo_bin_cmd!("trlctl")
+        .current_dir(dir.path())
+        .args(["docs", "site", "--upgrade", "--title", "Docs", "."])
+        .assert()
+        .code(2)
+        .stderr(contains("cannot be used with"));
+}

@@ -68,6 +68,30 @@ and fails on a broken internal link. Both run `npm run render`, that is
 - a `.gitignore` that leaves out the dependencies, the build, and the rendered
   pages, which come from the layout.
 
+The `.mjs` scripts under `src/`, which build the sidebar and rewrite links,
+and `src/layout.css` belong to trlctl: the pages
+`trlctl docs render` writes rely on them, and an upgrade rewrites them. Every
+other file is the site's own once created, to edit as it needs.
+
+## Upgrade it
+
+The pages a release of trlctl renders can use classes or routes that the
+files of a site an older release created do not handle. After upgrading
+trlctl, bring the site to its version:
+
+```sh
+trlctl docs site --upgrade site
+```
+
+It rewrites the files trlctl owns that differ from the running version's, and
+prints them. `trlctl-site.json`, `package.json`, `package-lock.json`,
+`astro.config.mjs`, `.gitignore`, `README.md` and your pages stay as they are,
+so a Starlight plugin added to the site survives it. When `package.json`,
+`package-lock.json` or `astro.config.mjs` differ from what the running
+version creates, it names them: create a site in another directory with
+`trlctl docs site` and compare them, to take a dependency bump the new files
+need.
+
 ## The sidebar
 
 The sidebar lists the rendered pages in this order:

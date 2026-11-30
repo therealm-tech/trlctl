@@ -148,7 +148,8 @@ they test.
   Starlight project committed under [`src/docs/site/`](src/docs/site/),
   embedded in the binary, and its `trlctl-site.json`: the title, URL and base,
   and the layout roots relative to the site, which `docs render --site` and
-  `docs serve` read back.
+  `docs serve` read back. `docs site --upgrade` rewrites the files trlctl
+  owns in an existing site.
 - **[`src/docs/render.rs`](src/docs/render.rs)** — `docs render`: it plans
   the pages, renders each with the template of its kind through MiniJinja,
   rewrites the relative links of the documents it embeds, and copies the files
@@ -558,6 +559,17 @@ site needs no network. The project keeps its settings in `trlctl-site.json`,
 so the files trlctl owns stay free of user values. It does not run `npm`:
 installing dependencies is the user's step, with their registry and their
 Node.js.
+
+**Site files split between trlctl and the site.** The rendered pages change
+with each release, and the `.mjs` scripts and `layout.css` under `src/` that
+route, link and style them must follow: those belong to trlctl, and `--upgrade` rewrites
+them wholesale, with no merge, since a site has no reason to edit them. The
+rest becomes the site's own on creation: `package.json` and
+`astro.config.mjs` are where a site adds a Starlight plugin, and the home page
+and README are its content. Rewriting those would discard the site's changes,
+and merging a JSON manifest and a lockfile is beyond what trlctl can do
+safely, so `--upgrade` leaves them and names the wiring files that differ
+from the running version's, for the user to compare.
 
 **Repository files linked on their forge.** A relative link from a document
 to a file that is not documentation has no target in the output. `render`

@@ -7,13 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir};
 
-/// The files of the site, by path, as committed under `src/docs/site/`.
-const FILES: [(&str, &str); 12] = [
-    ("package.json", include_str!("site/package.json")),
-    ("package-lock.json", include_str!("site/package-lock.json")),
-    ("astro.config.mjs", include_str!("site/astro.config.mjs")),
-    (".gitignore", include_str!("site/.gitignore")),
-    ("README.md", include_str!("site/README.md")),
+/// The files trlctl owns in a site, by path, as committed under
+/// `src/docs/site/`: `upgrade` rewrites them.
+const OWNED: [(&str, &str); 6] = [
     (
         "src/base-links.mjs",
         include_str!("site/src/base-links.mjs"),
@@ -29,6 +25,21 @@ const FILES: [(&str, &str); 12] = [
     ),
     ("src/sidebar.mjs", include_str!("site/src/sidebar.mjs")),
     ("src/layout.css", include_str!("site/src/layout.css")),
+];
+
+/// The files that wire a site to its dependencies, its own once created: a
+/// site adds a Starlight plugin there. `upgrade` leaves them as they are and
+/// names those that differ from the running version's.
+const WIRING: [(&str, &str); 3] = [
+    ("package.json", include_str!("site/package.json")),
+    ("package-lock.json", include_str!("site/package-lock.json")),
+    ("astro.config.mjs", include_str!("site/astro.config.mjs")),
+];
+
+/// The site's own content, written once as a starting point.
+const STARTER: [(&str, &str); 3] = [
+    (".gitignore", include_str!("site/.gitignore")),
+    ("README.md", include_str!("site/README.md")),
     (
         "src/content/docs/index.md",
         include_str!("site/src/content/docs/index.md"),
@@ -193,22 +204,64 @@ pub fn scaffold(options: &Options) -> Result<Vec<PathBuf>> {
     })? + "\n";
     let mut written = Vec::new();
     let generated = [(SETTINGS, settings)];
-    for (path, content) in FILES
+    for (path, content) in OWNED
         .iter()
+        .chain(&WIRING)
+        .chain(&STARTER)
         .map(|(path, content)| (*path, (*content).to_owned()))
         .chain(generated)
     {
-        let target = options.dir.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("cannot create {}", parent.display()))?;
-        }
-        fs::write(&target, content)
-            .with_context(|| format!("cannot write {}", target.display()))?;
+        write(&options.dir.join(path), &content)?;
         written.push(PathBuf::from(path));
     }
     written.sort();
     Ok(written)
+}
+
+/// What upgrading a site changed, and what it left to the site.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Upgrade {
+    /// The files trlctl owns that were rewritten, relative to the site.
+    pub written: Vec<PathBuf>,
+    /// The site's wiring files that differ from those the running version
+    /// creates, left as they are.
+    pub differing: Vec<PathBuf>,
+}
+
+/// Brings the files trlctl owns in the site in `dir` to the running version,
+/// leaving the site's own files as they are.
+///
+/// # Errors
+///
+/// When `dir` is not a site, as [`load`] reads it, or when a file cannot be
+/// written.
+pub fn upgrade(dir: &Path) -> Result<Upgrade> {
+    load(dir)?;
+    let current = |path: &str, content: &str| {
+        fs::read_to_string(dir.join(path)).is_ok_and(|text| text == content)
+    };
+    let mut written = Vec::new();
+    for (path, content) in OWNED {
+        if !current(path, content) {
+            write(&dir.join(path), content)?;
+            written.push(PathBuf::from(path));
+        }
+    }
+    written.sort();
+    let differing = WIRING
+        .iter()
+        .filter(|(path, content)| dir.join(path).is_file() && !current(path, content))
+        .map(|(path, _)| PathBuf::from(path))
+        .collect();
+    Ok(Upgrade { written, differing })
+}
+
+fn write(target: &Path, content: &str) -> Result<()> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create {}", parent.display()))?;
+    }
+    fs::write(target, content).with_context(|| format!("cannot write {}", target.display()))
 }
 
 fn absolute(path: &Path) -> Result<PathBuf> {
