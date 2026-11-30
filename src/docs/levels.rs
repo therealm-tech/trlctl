@@ -8,36 +8,42 @@ use serde_json::{Value, json};
 /// The levels, least specific first, as the model names them.
 const LEVELS: [&str; 4] = ["catalogue", "env", "clusterApp", "instance"];
 
-/// The levels of `instance`, an instance of the model: for
-/// each, its `level`, the `name` a reader knows it by, the `role` and `dir`
-/// of its directory (ending with `/`), the `files` of it that set a value,
-/// a values file or the plain manifests (`manifests/`), sorted, and whether
-/// it is `documented`.
-pub fn levels(instance: &Value) -> Value {
+/// The levels of `instance`, an instance of the model, whose catalogue app
+/// is `app`: for each, its `level`, the `name` a reader knows it by, the
+/// `role` and `dir` of its directory (ending with `/`), the `files` of it that
+/// set a value, a values file or plain manifests (`extra-manifests/`,
+/// `manifests/`), sorted, and whether it is `documented`. Like a catalogue
+/// value a more specific level overrides, `extra-manifests/` is listed for an
+/// instance that leaves it out.
+pub fn levels(instance: &Value, app: &Value) -> Value {
     let field = |key: &str| {
         instance
             .get(key)
             .and_then(Value::as_str)
             .unwrap_or_default()
     };
-    let (cluster, env, app, name) = (
+    let (cluster, env, app_name, name) = (
         field("cluster"),
         field("env"),
         field("app"),
         field("instance"),
     );
-    let instance_dir = format!("clusters/{cluster}/envs/{env}/apps/{app}/{name}/");
+    let app_dir = format!("apps/{app_name}/");
+    let instance_dir = format!("clusters/{cluster}/envs/{env}/apps/{app_name}/{name}/");
     let places = [
-        ("catalogue", "catalog", format!("apps/{app}/")),
-        (env, "platform", format!("envs/{env}/apps/{app}/")),
+        ("catalogue", "catalog", app_dir.clone()),
+        (env, "platform", format!("envs/{env}/apps/{app_name}/")),
         (
             cluster,
             "platform",
-            format!("clusters/{cluster}/apps/{app}/"),
+            format!("clusters/{cluster}/apps/{app_name}/"),
         ),
         (name, "platform", instance_dir.clone()),
     ];
-    let files = files_by_level(instance, &instance_dir);
+    let mut files = files_by_level(instance, &instance_dir);
+    if !array(app, "extraManifests").is_empty() {
+        files[0].insert(format!("{app_dir}extra-manifests/"));
+    }
     let levels: Vec<Value> = LEVELS
         .iter()
         .zip(places)
@@ -128,13 +134,15 @@ mod tests {
                 { "level": "catalogue", "path": "apps/web/values.yaml" },
                 { "level": "clusterApp", "path": "clusters/lab/apps/web/values.yaml" },
             ],
+            "extraManifests": [],
             "manifests": ["clusters/lab/envs/prod/apps/web/blue/manifests/role/a.yaml"],
             "documentation": [
                 { "level": "env", "documentation": { "readme": { "path": "envs/prod/apps/web/README.md" }, "docs": [] } },
                 { "level": "instance", "documentation": { "readme": null, "docs": [] } },
             ],
         });
-        let levels = levels(&instance);
+        let app = json!({ "extraManifests": ["apps/web/extra-manifests/policy.yaml"] });
+        let levels = levels(&instance, &app);
         let view: Vec<_> = levels
             .as_array()
             .unwrap()
@@ -157,6 +165,7 @@ mod tests {
                     json!([
                         "apps/web/app.yaml",
                         "apps/web/argocd.yaml",
+                        "apps/web/extra-manifests/",
                         "apps/web/values.yaml"
                     ]),
                     false

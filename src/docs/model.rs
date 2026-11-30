@@ -42,6 +42,10 @@ pub struct Catalog {
 #[serde(rename_all = "camelCase")]
 pub struct CatalogApp {
     pub documentation: Documentation,
+    /// The extra manifests of `apps/<app>/extra-manifests/`, which every
+    /// instance deploys unless its effective configuration sets
+    /// `extraManifests` to `false`.
+    pub extra_manifests: Vec<String>,
     /// The ids of the app's instances.
     pub instances: Vec<String>,
 }
@@ -107,6 +111,9 @@ pub struct Instance {
     /// The Helm values files of the levels that exist, least specific first;
     /// empty for a source that is not a Helm chart.
     pub values_files: Vec<LevelFile>,
+    /// The extra manifests of its app the instance deploys: none when its
+    /// effective configuration sets `extraManifests` to `false`.
+    pub extra_manifests: Vec<String>,
     /// The plain manifests of the instance's `manifests/`.
     pub manifests: Vec<String>,
     /// The documentation of the four levels, least specific first: the

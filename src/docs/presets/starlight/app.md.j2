@@ -39,6 +39,17 @@ sidebar:
 What every instance starts from.
 
 {{ m.configuration(ids[0], first, catalogue_only=true) }}
+{% if app.extraManifests %}
+{% set extra = "apps/" ~ app.name ~ "/extra-manifests/" %}
+{% set opted = namespace(ids=[]) %}
+{% for id in ids %}{% if m.opts_out(model.instances[id]) %}{% set opted.ids = opted.ids + [id] %}{% endif %}{% endfor %}
+
+## Extra manifests
+
+Deployed by every instance{% if opted.ids %} but {% for id in opted.ids %}<a href="{{ link("instance", id) }}">{{ m.where(model.instances[id]) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}, from {{ m.source(first.cluster, "catalog", extra, extra) }}
+
+{{ m.manifests(first.cluster, "catalog", extra, app.extraManifests) }}
+{% endif %}
 {% else %}
 `{{ app.name }}` has no instance.
 {% endif %}

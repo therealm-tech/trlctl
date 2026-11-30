@@ -122,7 +122,7 @@ fn shows_the_levels_settings_and_manifests_of_an_instance() {
     site.render(markdown(), LinkStyle::Files).unwrap();
     let page = site.read(WHOAMI_PROD);
     for part in [
-        "- **catalogue** `apps/whoami/`: `app.yaml`, `argocd.yaml`, `values.yaml`\n",
+        "- **catalogue** `apps/whoami/`: `app.yaml`, `argocd.yaml`, `extra-manifests/`, `values.yaml`\n",
         "  - **prod** (env) `envs/prod/apps/whoami/`: `values.yaml`\n",
         "    - **prod-eu-1** (cluster) `clusters/prod-eu-1/apps/whoami/`: nothing set\n",
         "| Kind | File |\n| --- | --- |\n| — | `horizontal-pod-autoscaler.yaml` |\n|  | `pod-disruption-budget.yaml` |\n",
@@ -137,6 +137,62 @@ fn shows_the_levels_settings_and_manifests_of_an_instance() {
             "| Namespace | `whoami-staging` | ~~`whoami`~~ catalogue `app.yaml` → staging `app.yaml` |"
         ),
         "{staging}"
+    );
+}
+
+#[test]
+fn shows_the_extra_manifests_an_instance_deploys_or_leaves_out() {
+    let site = Site::new();
+    site.render(markdown(), LinkStyle::Files).unwrap();
+    let prod = site.read(WHOAMI_PROD);
+    let table = "| Kind | File |\n| --- | --- |\n| network-policies | `allow-http.yaml` |\n|  | `allow-same-namespace.yaml` |\n|  | `default-deny-ingress.yaml` |\n";
+    for part in [
+        "## Extra manifests\n\nDeployed by every instance of the app, from `apps/whoami/extra-manifests/`:\n\n",
+        table,
+    ] {
+        assert!(prod.contains(part), "{part} missing from {prod}");
+    }
+    let dev = site.read("clusters/nonprod-1/envs/dev/apps/whoami/default/index.md");
+    for part in [
+        "| Extra manifests | `false` | dev `app.yaml` |\n",
+        "## Extra manifests\n\nNot deployed: dev `app.yaml` sets `extraManifests` to `false`.\n",
+    ] {
+        assert!(dev.contains(part), "{part} missing from {dev}");
+    }
+    assert!(!dev.contains("allow-http.yaml"), "{dev}");
+    let app = site.read("catalog/apps/whoami/index.md");
+    for part in [
+        "Deployed by every instance but [nonprod-1 · dev](../../../clusters/nonprod-1/envs/dev/apps/whoami/default/index.md), from `apps/whoami/extra-manifests/`:\n",
+        table,
+    ] {
+        assert!(app.contains(part), "{part} missing from {app}");
+    }
+    assert!(
+        !site
+            .read("catalog/apps/katib/index.md")
+            .contains("Extra manifests")
+    );
+}
+
+#[test]
+fn shows_the_extra_manifests_in_starlight() {
+    let site = Site::new();
+    site.render(Templates::Preset(Preset::Starlight), LinkStyle::Routes)
+        .unwrap();
+    let prod = site.read(WHOAMI_PROD);
+    assert!(
+        prod.contains("<tr class=\"tl-first\"><td class=\"tl-kind\" rowspan=\"3\">network-policies</td><td><span>allow-http.yaml</span></td></tr>"),
+        "{prod}"
+    );
+    let dev = site.read("clusters/nonprod-1/envs/dev/apps/whoami/default/index.md");
+    assert!(
+        dev.contains("Not deployed: <span class=\"tl-chip tl-lv-env\" title=\"env\">dev</span> <span>app.yaml</span> sets <code>extraManifests</code> to <code>false</code>."),
+        "{dev}"
+    );
+    let app = site.read("catalog/apps/whoami/index.md");
+    assert!(
+        app.contains("Deployed by every instance but <a href=\"../../../clusters/nonprod-1/envs/dev/apps/whoami/default/\">nonprod-1 · dev</a>"),
+        "{app}"
     );
 }
 

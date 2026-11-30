@@ -75,6 +75,13 @@
         "documentation": {
           "$ref": "#/$defs/Documentation"
         },
+        "extraManifests": {
+          "description": "The extra manifests of `apps/<app>/extra-manifests/`, which every\ninstance deploys unless its effective configuration sets\n`extraManifests` to `false`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "instances": {
           "description": "The ids of the app's instances.",
           "type": "array",
@@ -85,6 +92,7 @@
       },
       "required": [
         "documentation",
+        "extraManifests",
         "instances"
       ]
     },
@@ -285,6 +293,13 @@
         "env": {
           "type": "string"
         },
+        "extraManifests": {
+          "description": "The extra manifests of its app the instance deploys: none when its\neffective configuration sets `extraManifests` to `false`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "instance": {
           "type": "string"
         },
@@ -315,6 +330,7 @@
         "config",
         "bindings",
         "valuesFiles",
+        "extraManifests",
         "manifests",
         "documentation",
         "dependencies",

@@ -21,6 +21,7 @@ flowchart LR
     config["validate/config<br/>src/validate/config.rs"]
     argocd["validate/argocd<br/>src/validate/argocd.rs"]
     source["validate/source<br/>src/validate/source.rs"]
+    manifests["validate/manifests<br/>src/validate/manifests.rs"]
     urls["urls<br/>src/urls.rs"]
     names["names<br/>src/names.rs"]
     git["git<br/>src/git.rs"]
@@ -36,6 +37,7 @@ flowchart LR
   argocd -->|"field type checks"| config
   config -->|"binding field names"| argocd
   validate -->|"source without url"| source
+  validate -->|"plain manifests, resource conflicts"| manifests
   validate -->|"same_repository, URL forms"| urls
   validate -->|"is_valid_name"| names
   validate -->|"toplevel, origin URL"| git
@@ -91,6 +93,11 @@ they test.
   `jsonnet/` source may read its app directory and `lib/`, a Jsonnet
   `manifests/` its app directory alone. A Jsonnet file that is neither one of
   those entry points nor imported is not read.
+- **[`src/validate/manifests.rs`](src/validate/manifests.rs)** — the plain
+  manifests an instance deploys besides a rendered source: an app's
+  `extra-manifests/` (§6.8) and an instance's `manifests/` (§7.3), with no
+  kustomization file in either, and no resource declared twice by them and by
+  the `.yaml` files of a catalogue source.
 - **[`src/docs/export.rs`](src/docs/export.rs)** — `docs export`: it runs
   `validate`, refuses a layout with a violation, then walks both layout roots
   again to resolve every instance into the model of
@@ -153,7 +160,8 @@ creates `apps/` alone.
 platform, and reads them in this order:
 
 1. **The catalogue**: each `apps/<app>/` holding an `app.yaml` is an app, whose
-   `app.yaml` sets exactly one of `chart` and `path`.
+   `app.yaml` sets exactly one of `chart` and `path`, and whose
+   `extra-manifests/` holds no kustomization file.
 2. **The env level**: `envs/<env>/apps/<app>/`.
 3. **Each cluster**, `clusters/<cluster>/`: its `cluster.yaml`, its cluster×app
    level `clusters/<cluster>/apps/<app>/`, then each instance
@@ -194,6 +202,16 @@ Argo CD receives them as they are.
 `check_effective` then checks the combination of `chart`, `path`, `url` and
 `revision`. A source with `path` and no `url` lives in the repo catalogue, so
 it is checked there by [`src/validate/source.rs`](src/validate/source.rs).
+
+The plain manifests the instance deploys, the extra manifests of its app
+unless its effective `extraManifests` is `false` and those of its own
+`manifests/`, must declare no resource that the other set or the source
+declares. A resource is its API group, kind, namespace and name: the version
+of `apiVersion` does not count, and a manifest without a namespace lands in
+the instance's effective one. `validate` renders nothing, so of the source it
+knows only the `.yaml` files directly in a catalogue `manifests/` or
+`jsonnet/` that is not Kustomize; a resource a chart, a Kustomization or a
+Jsonnet file renders is not compared.
 
 Once every instance of an env on a cluster is known, each entry of an
 instance's effective `dependencies` must designate at least one of them, and

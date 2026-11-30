@@ -1,6 +1,6 @@
 {#- The blocks the markdown pages share, in Markdown a forge renders. -#}
 {% set BINDINGS = {"argocd": "Argo CD"} %}
-{% set SETTINGS = {"/chart": "Chart", "/namespace": "Namespace", "/url": "Repository", "/path": "Path"} %}
+{% set SETTINGS = {"/chart": "Chart", "/namespace": "Namespace", "/url": "Repository", "/path": "Path", "/extraManifests": "Extra manifests"} %}
 {% set LEVELS = {"catalogue": "catalogue", "env": "env", "clusterApp": "cluster", "instance": "instance"} %}
 
 {#- Text for a table cell, where `|` would end it. -#}
@@ -83,20 +83,23 @@ Applied in this order, the last one wins:
 {% endfor %}
 {%- endmacro %}
 
-{#- The plain manifests, grouped by kind: the directory under `manifests/` each sits in. -#}
-{% macro manifests(id, instance) -%}
-{% set base = (levels(id) | last).dir ~ "manifests/" -%}
+{#- The plain manifests `files` of the directory `base`, grouped by kind: the
+    directory under `base` each sits in. -#}
+{% macro manifests(cluster, role, base, files) -%}
 {% set ns = namespace(kinds=[]) -%}
-{% for path in instance.manifests %}{% set rel = path[base | length:] %}{% set kind = (rel | split("/") | first) if "/" in rel else "" %}{% if kind not in ns.kinds %}{% set ns.kinds = ns.kinds + [kind] %}{% endif %}{% endfor -%}
+{% for path in files %}{% set rel = path[base | length:] %}{% set kind = (rel | split("/") | first) if "/" in rel else "" %}{% if kind not in ns.kinds %}{% set ns.kinds = ns.kinds + [kind] %}{% endif %}{% endfor -%}
 | Kind | File |
 | --- | --- |
 {% for kind in ns.kinds %}
 {% set prefix = base ~ kind ~ "/" if kind else base %}
-{% for path in instance.manifests if path is startingwith(prefix) and (kind or "/" not in path[prefix | length:]) %}
-| {{ (kind or "—") if loop.first else "" }} | {{ source(instance.cluster, "platform", path, path[prefix | length:]) }} |
+{% for path in files if path is startingwith(prefix) and (kind or "/" not in path[prefix | length:]) %}
+| {{ (kind or "—") if loop.first else "" }} | {{ source(cluster, role, path, path[prefix | length:]) }} |
 {% endfor %}
 {% endfor %}
 {%- endmacro %}
+
+{#- Whether the instance leaves out the extra manifests of its app. -#}
+{% macro opts_out(instance) %}{{ "yes" if instance.config.effective.extraManifests is false else "" }}{% endmacro %}
 
 {#- Everything about one instance: configuration, settings, manifests, the
     READMEs below the catalogue's, dependencies. -#}
@@ -111,13 +114,29 @@ Applied in this order, the last one wins:
 
 {{ settings(id, instance) }}
 {% endif %}
+{% set extra = all[0].dir ~ "extra-manifests/" %}
+{% if instance.extraManifests %}
+
+## Extra manifests
+
+Deployed by every instance of the app, from {{ source(instance.cluster, "catalog", extra, extra) }}:
+
+{{ manifests(instance.cluster, "catalog", extra, instance.extraManifests) }}
+{% elif opts_out(instance) %}
+{% set step = instance.config.history["/extraManifests"] | last %}
+{% set level = all | selectattr("level", "eq", step.level) | first %}
+
+## Extra manifests
+
+Not deployed: {{ level.name }} {{ source(instance.cluster, level.role, step.file, basename(step.file)) }} sets `extraManifests` to `false`.
+{% endif %}
 {% if instance.manifests %}
 
 ## Plain manifests
 
 In {{ source(instance.cluster, "platform", all[3].dir ~ "manifests/", all[3].dir ~ "manifests/") }}:
 
-{{ manifests(id, instance) }}
+{{ manifests(instance.cluster, "platform", all[3].dir ~ "manifests/", instance.manifests) }}
 {% endif %}
 {% for level in instance.documentation if level.level != "catalogue" and level.documentation.readme %}
 {% if loop.first %}
