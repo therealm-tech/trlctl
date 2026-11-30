@@ -1,7 +1,7 @@
 {% import "markdown/macros.j2" as m %}
 # {{ instance.app }}
 
-Clusters › [{{ instance.cluster }}]({{ link("cluster", instance.cluster) }}) › [{{ instance.env }}]({{ link("cluster", instance.cluster) }}#{{ instance.env | lower }}) › {{ instance.app }}{% if instance.source.chart %} · chart `{{ instance.source.chart }}`{% endif %}{% if m.shows_version(instance) %} · version {{ m.version(instance) }}{% endif +%}
+Clusters › [{{ instance.cluster }}]({{ link("cluster", instance.cluster) }}) › [{{ instance.env }}]({{ link("cluster", instance.cluster) }}#{{ instance.env | lower }}) › {{ instance.app }}{% if instance.source.chart %} · chart `{{ instance.source.chart }}`{% endif %}{% if m.shows_version(instance) %} · version {{ m.version(instance) }}{% endif %}{% if instance.config.effective.namespace %} · namespace `{{ instance.config.effective.namespace }}`{% endif +%}
 
 {% set others = model.catalog.apps[instance.app].instances | reject("eq", instance.id) | list %}
 > Instance of [{{ instance.app }}]({{ link("app", instance.app) }}) on {{ instance.cluster }}, env {{ instance.env }}{% if instance.instance != "default" %}, named {{ instance.instance }}{% endif %}.{% if others %} Also on: {% for id in others %}[{{ m.where(model.instances[id]) }}]({{ link("instance", id) }}){% if not loop.last %} · {% endif %}{% endfor %}.{% endif +%}

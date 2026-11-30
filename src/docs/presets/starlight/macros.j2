@@ -3,7 +3,6 @@
     the HTML there. -#}
 {% set BINDINGS = {"argocd": "Argo CD"} %}
 {% set SETTINGS = {"/chart": "Chart", "/namespace": "Namespace", "/url": "Repository", "/path": "Path", "/extraManifests": "Extra manifests"} %}
-{% set LEVELS = {"catalogue": "catalogue", "env": "env", "clusterApp": "cluster", "instance": "instance"} %}
 
 {#- Text for HTML: minijinja's `escape` also encodes `/`, which leaves paths
     unreadable in the page source. -#}
@@ -47,6 +46,8 @@
 {%- endif %}
 {%- endmacro %}
 
+{% macro in_namespace(instance) %}{% if instance.config.effective.namespace %} <span>namespace <code>{{ esc(instance.config.effective.namespace) }}</code></span>{% endif %}{% endmacro %}
+
 {#- The files set below the catalogue for the instance `id`, as chips. -#}
 {% macro below(id, instance) -%}
 {% set ns = namespace(any=false) -%}
@@ -58,75 +59,118 @@
 {% if not ns.any %}<span class="tl-muted">—</span>{% endif %}</span>
 {%- endmacro %}
 
-{#- Opens the box of a level; the caller closes it, once the levels it holds are in. -#}
-{% macro level_box(cluster, level) -%}
-<div class="tl-level tl-lv-{{ level.level }}">
-<div class="tl-head">{{ chip(level.level, level.name, level.level) }} {% if level.files or level.documented %}{{ source(cluster, level.role, level.dir, level.dir, "tl-dir") }}{% else %}<span class="tl-dir">{{ level.dir }}</span>{% endif %}</div>
-{% if level.files %}
-<div class="tl-files">{% for file in level.files %}{{ source(cluster, level.role, file, basename(file)) }}{% if not loop.last %} {% endif %}{% endfor %}</div>
-{%- else %}
-<div class="tl-none">Nothing set</div>
-{%- endif %}
+{#- A level's name, as a chip linking to its directory when it holds anything. -#}
+{% macro level_chip(cluster, level) -%}
+{% set url = source_url(cluster, level.role, level.dir) if cluster and (level.files or level.documented) else none -%}
+{% if url %}<a class="tl-chip tl-lv-{{ level.level }}" href="{{ esc(url) }}" title="{{ esc(level.dir) }}">{{ esc(level.name) }}</a>{% else %}{{ chip(level.level, level.name, level.dir) }}{% endif %}
 {%- endmacro %}
 
-{#- The catalogue, then the env, cluster and instance levels nested in it;
-    with `catalogue_only`, the catalogue alone. -#}
+{#- The names of the files the levels set something with: `app.yaml`, the
+    binding files, `values.yaml`, `manifests/`. -#}
+{% macro file_names(shown) -%}
+{% set ns = namespace(names=[]) -%}
+{% for level in shown %}{% for file in level.files %}{% set name = basename(file) %}{% if name not in ns.names %}{% set ns.names = ns.names + [name] %}{% endif %}{% endfor %}{% endfor -%}
+{% set last = ["values.yaml", "extra-manifests/", "manifests/"] -%}
+{{ ((["app.yaml"] if "app.yaml" in ns.names else []) + (ns.names | reject("in", ["app.yaml"] + last) | sort | list) + (last | select("in", ns.names) | list)) | join("\n") }}
+{%- endmacro %}
+
+{#- The files of the instance `id`, one row per name and one column per level,
+    in the order the levels apply; with `catalogue_only`, the catalogue alone. -#}
 {% macro configuration(id, instance, catalogue_only=false) -%}
 {% set all = levels(id) -%}
+{% set shown = all[:1] if catalogue_only else all -%}
 {% if not catalogue_only %}
-<div class="tl-legend">Applied in this order, the last one wins: {% for level in all %}{{ chip(level.level, level.name, level.level) }} {{ LEVELS[level.level] }}{% if not loop.last %} › {% endif %}{% endfor %}</div>
+<p class="tl-hint">Applied left to right. A file changes only the keys it sets; every other key keeps the value from the levels before it.</p>
 {% endif %}
-<div class="tl-tree">
-{{ level_box(instance.cluster, all[0]) }}
-</div>
-{% if not catalogue_only %}
-{{ level_box(instance.cluster, all[1]) }}
-{{ level_box(instance.cluster, all[2]) }}
-{{ level_box(instance.cluster, all[3]) }}
-</div>
-</div>
-</div>
-{% endif %}
-</div>
-{%- endmacro %}
-
-{#- Every value `app.yaml` sets, with the files that set it, the last one winning. -#}
-{% macro settings(id, instance) -%}
-{% set all = levels(id) -%}
-<table class="tl-settings">
-<thead><tr><th>Setting</th><th>Value</th><th>Set in, last wins</th></tr></thead>
+<table class="tl-matrix">
+<thead><tr><th></th>{% for level in shown %}<th>{% if not loop.first %}<span class="tl-arrow" aria-hidden="true">›</span> {% endif %}{{ level_chip(instance.cluster, level) }}</th>{% endfor %}</tr></thead>
 <tbody>
-{% for pointer, steps in instance.config.history | items %}
-{% if pointer == "/revision" %}
-{% set label = "Version" if instance.source.chart else "Revision" %}
-{% else %}
-{% set label = SETTINGS[pointer] or pointer %}
-{% endif %}
-<tr><td>{{ esc(label) }}</td><td><code>{{ text((steps | last).value) }}</code></td><td><span class="tl-chain">
-{%- for step in steps %}
-{% set level = all | selectattr("level", "eq", step.level) | first %}
-{% if not loop.first %}<span class="tl-arrow">→</span> {% endif %}<span class="tl-step">{% if not loop.last %}<s>{{ text(step.value) }}</s> {% endif %}{{ chip(step.level, level.name, step.level) }} {{ source(instance.cluster, level.role, step.file, basename(step.file)) }}</span>
-{%- endfor %}
-</span></td></tr>
+{% for name in file_names(shown) | split("\n") if name %}
+<tr><th scope="row">{{ name }}</th>{% for level in shown %}{% set file = level.files | select("endingwith", "/" ~ name) | first %}<td>{% if file %}{{ source(instance.cluster, level.role, file, name) }}{% else %}<span class="tl-muted">—</span>{% endif %}</td>{% endfor %}</tr>
 {% endfor %}
 </tbody>
 </table>
 {%- endmacro %}
 
-{#- The plain manifests `files` of the directory `base`, grouped by kind: the
-    directory under `base` each sits in. -#}
-{% macro manifests(cluster, role, base, files) -%}
-{% set ns = namespace(kinds=[]) -%}
-{% for path in files %}{% set rel = path[base | length:] %}{% set kind = (rel | split("/") | first) if "/" in rel else "" %}{% if kind not in ns.kinds %}{% set ns.kinds = ns.kinds + [kind] %}{% endif %}{% endfor -%}
+{#- A JSON Pointer as the dotted path Helm's `--set` takes. -#}
+{% macro key_path(pointer) %}{{ pointer[1:] | split("/") | map("replace", "~1", "/") | map("replace", "~0", "~") | join(".") }}{% endmacro %}
+
+{#- `value` as lines; a list item by item, compared with `other`, the list it
+    replaces (`old`) or is replaced by. -#}
+{% macro line_text(value) %}{% if value == "" %}<em class="tl-empty">empty</em>{% else %}{{ text(value) }}{% endif %}{% endmacro %}
+
+{% macro lines(value, other, old) -%}
+{% if value is sequence -%}
+{% for item in value %}{% set kept = other is sequence and item in other -%}
+{% if old %}<span class="tl-ln {{ "tl-ln-kept" if kept else "tl-ln-old" }}">{% if kept %}<span></span>{% else %}<span class="tl-del" aria-label="dropped">−</span>{% endif %}<span>{{ line_text(item) }}</span></span>
+{%- else %}<span class="tl-ln tl-ln-win">{% if kept %}<span></span>{% else %}<span class="tl-add" aria-label="added">+</span>{% endif %}<span>{{ line_text(item) }}</span></span>
+{%- endif %}{% endfor %}
+{%- else -%}
+<span class="tl-ln {{ "tl-ln-old" if old else "tl-ln-win" }}"><span></span><span>{{ line_text(value) }}</span></span>
+{%- endif %}
+{%- endmacro %}
+
+{#- One value a level file sets, its chip linking to the file. -#}
+{% macro step_value(cluster, all, step, other, old) -%}
+{% set level = all | selectattr("level", "eq", step.level) | first -%}
+{% set url = source_url(cluster, level.role, step.file) -%}
+<div class="tl-side"><div class="tl-lines">{{ lines(step.value, other, old) }}</div>{% if url %}<a class="tl-chip tl-lv-{{ step.level }}" href="{{ esc(url) }}" title="{{ esc(level.name ~ " · " ~ step.file) }}">{{ esc(level.name) }}</a>{% else %}{{ chip(step.level, level.name, level.name ~ " · " ~ step.file) }}{% endif %}</div>
+{%- endmacro %}
+
+{#- The keys of `history` set at more than one level, under the file name
+    `name`, folded past 8 keys. -#}
+{% macro overridden(id, instance, name, history) -%}
+{% set all = levels(id) -%}
+{% set ns = namespace(keys=[]) -%}
+{% for pointer, steps in history | items %}{% if steps | length > 1 %}{% set ns.keys = ns.keys + [pointer] %}{% endif %}{% endfor -%}
+{% if ns.keys %}
+<details class="tl-file"{% if ns.keys | length <= 8 %} open{% endif %}>
+<summary><code>{{ name }}</code></summary>
+{% for pointer in ns.keys %}
+{% set steps = history[pointer] %}
+{% if name == "app.yaml" and pointer == "/revision" %}{% set label = "Version" if instance.source.chart else "Revision" %}{% elif name == "app.yaml" and SETTINGS[pointer] %}{% set label = SETTINGS[pointer] %}{% else %}{% set label = key_path(pointer) %}{% endif %}
+{% set winner = steps | last %}
+<div class="tl-override"><span class="tl-key">{{ esc(label) }}{% if winner.value is sequence %}<span class="tl-sub">list · {{ winner.value | length }} item{{ "s" if winner.value | length != 1 else "" }}</span>{% endif %}</span>{{ step_value(instance.cluster, all, winner, steps[-2].value, false) }}<div class="tl-stack">
+{%- for i in range(steps | length - 2, -1, -1) %}{{ step_value(instance.cluster, all, steps[i], steps[i + 1].value, true) }}{% endfor -%}
+</div></div>
+{% endfor %}
+</details>
+{% endif %}
+{%- endmacro %}
+
+{#- The keys set at more than one level, file by file: the value that wins,
+    then the ones it overrides, latest first. -#}
+{% macro overrides(id, instance) -%}
+{% set files -%}
+{{ overridden(id, instance, "app.yaml", instance.config.history) }}
+{% for binding, resolved in instance.bindings | items %}{{ overridden(id, instance, binding ~ ".yaml", resolved.history) }}{% endfor %}
+{{ overridden(id, instance, "values.yaml", instance.values.history) }}
+{%- endset %}
+{% if files | trim %}
+
+## Overrides
+
+<p class="tl-hint">Keys set at more than one level: the value that wins, then the ones it overrides, latest first. A list is replaced whole: <span class="tl-add">+</span> added, <span class="tl-del">−</span> dropped.</p>
+<div class="tl-overrides">
+<div class="tl-override tl-override-head"><span>Key</span><span>Value, set by</span><span>Overrides</span></div>
+{{ files | trim }}
+</div>
+{% endif %}
+{%- endmacro %}
+
+{#- The objects plain manifests declare, grouped by kind: `groups` pairs
+    each list of objects with the level whose directory holds its files, the
+    catalogue's `extra-manifests/` or the instance's `manifests/`; with
+    `chips`, each file shows that level. -#}
+{% macro manifests(cluster, groups, chips=true) -%}
+{% set ns = namespace(rows=[]) -%}
+{% for objects, level in groups %}{% for object in objects %}{% set ns.rows = ns.rows + [{"kind": object.kind, "name": object.name, "file": object.file, "level": level}] %}{% endfor %}{% endfor -%}
 <table class="tl-manifests">
-<thead><tr><th>Kind</th><th>File</th></tr></thead>
+<thead><tr><th>Kind</th><th>Name</th><th>File</th></tr></thead>
 <tbody>
-{% for kind in ns.kinds %}
-{% set prefix = base ~ kind ~ "/" if kind else base %}
-{% set group = namespace(files=[]) %}
-{% for path in files %}{% set rel = path[prefix | length:] %}{% if path is startingwith(prefix) and (kind or "/" not in rel) %}{% set group.files = group.files + [path] %}{% endif %}{% endfor %}
-{% for path in group.files %}
-<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.files | length }}">{{ kind or "—" }}</td>{% endif %}<td>{{ source(cluster, role, path, path[prefix | length:]) }}</td></tr>
+{% for group in ns.rows | sort(attribute="kind") | groupby("kind") %}
+{% for row in group.list %}
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.list | length }}">{{ esc(group.grouper) }}</td>{% endif %}<td><code>{{ esc(row.name) }}</code></td><td>{% if chips %}<span class="tl-side">{% endif %}{{ source(cluster, row.level.role, row.file, basename(row.file)) }}{% if chips %}{{ chip(row.level.level, row.level.name, row.level.dir) }}</span>{% endif %}</td></tr>
 {% endfor %}
 {% endfor %}
 </tbody>
@@ -136,42 +180,26 @@
 {#- Whether the instance leaves out the extra manifests of its app. -#}
 {% macro opts_out(instance) %}{{ "yes" if instance.config.effective.extraManifests is false else "" }}{% endmacro %}
 
-{#- Everything about one instance: configuration, settings, manifests, the
+{#- Everything about one instance: configuration, overrides, manifests, the
     READMEs below the catalogue's, dependencies. -#}
 {% macro body(id, instance, instances) -%}
 {% set all = levels(id) -%}
 ## Configuration
 
 {{ configuration(id, instance) }}
-{% if instance.config.history %}
-
-## Settings
-
-{{ settings(id, instance) }}
-{% endif %}
-{% set extra = all[0].dir ~ "extra-manifests/" %}
-{% if instance.extraManifests %}
-
-## Extra manifests
-
-Deployed by every instance of the app, from {{ source(instance.cluster, "catalog", extra, extra) }}
-
-{{ manifests(instance.cluster, "catalog", extra, instance.extraManifests) }}
-{% elif opts_out(instance) %}
-{% set step = instance.config.history["/extraManifests"] | last %}
-{% set level = all | selectattr("level", "eq", step.level) | first %}
-
-## Extra manifests
-
-Not deployed: {{ chip(step.level, level.name, step.level) }} {{ source(instance.cluster, level.role, step.file, basename(step.file)) }} sets <code>extraManifests</code> to <code>false</code>.
-{% endif %}
-{% if instance.manifests %}
+{{ overrides(id, instance) }}
+{% if instance.extraManifestObjects or instance.manifestObjects or opts_out(instance) %}
 
 ## Plain manifests
 
-{{ source(instance.cluster, "platform", all[3].dir ~ "manifests/", all[3].dir ~ "manifests/") }}
-
-{{ manifests(instance.cluster, "platform", all[3].dir ~ "manifests/", instance.manifests) }}
+{% if opts_out(instance) %}
+{% set step = instance.config.history["/extraManifests"] | last %}
+{% set level = all | selectattr("level", "eq", step.level) | first %}
+<p class="tl-hint">The extra manifests of the app are not deployed: {{ chip(step.level, level.name, step.level) }} {{ source(instance.cluster, level.role, step.file, basename(step.file)) }} sets <code>extraManifests</code> to <code>false</code>.</p>
+{% endif %}
+{% if instance.extraManifestObjects or instance.manifestObjects %}
+{{ manifests(instance.cluster, [[instance.extraManifestObjects, all[0]], [instance.manifestObjects, all[3]]]) }}
+{% endif %}
 {% endif %}
 {% for level in instance.documentation if level.level != "catalogue" and level.documentation.readme %}
 {% if loop.first %}

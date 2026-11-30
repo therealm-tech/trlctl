@@ -3,7 +3,7 @@
 
 {% set ids = app.instances %}
 {% set first = model.instances[ids[0]] if ids else none %}
-[Apps]({{ link("index") }}#apps) › {{ app.name }}{% if first and first.source.chart %} · chart `{{ first.source.chart }}`{% endif %}{% if ids | length == 1 and m.shows_version(first) %} · version {{ m.version(first) }}{% endif +%}
+[Apps]({{ link("index") }}#apps) › {{ app.name }}{% if first and first.source.chart %} · chart `{{ first.source.chart }}`{% endif %}{% if ids | length == 1 and m.shows_version(first) %} · version {{ m.version(first) }}{% endif %}{% if ids | length == 1 and first.config.effective.namespace %} · namespace `{{ first.config.effective.namespace }}`{% endif +%}
 
 {% if app.documentation.readme %}
 {{ app.documentation.readme | markdown(strip_title=true) }}
@@ -13,9 +13,7 @@
 {% if ids | length == 1 %}
 {{ m.body(ids[0], first, model.instances) }}
 {% elif ids %}
-{% set ns = namespace(clusters=[]) %}
-{% for id in ids %}{% if model.instances[id].cluster not in ns.clusters %}{% set ns.clusters = ns.clusters + [model.instances[id].cluster] %}{% endif %}{% endfor %}
-## {{ ids | length }} instances on {{ ns.clusters | length }} {{ "cluster" if ns.clusters | length == 1 else "clusters" }}
+## Deployments
 
 | Instance | Version | Set below the catalogue |
 | --- | --- | --- |
@@ -29,16 +27,15 @@
 What every instance starts from:
 
 {{ m.configuration(ids[0], first, catalogue_only=true) }}
-{% if app.extraManifests %}
-{% set extra = "apps/" ~ app.name ~ "/extra-manifests/" %}
+{% if app.extraManifestObjects %}
 {% set opted = namespace(ids=[]) %}
 {% for id in ids %}{% if m.opts_out(model.instances[id]) %}{% set opted.ids = opted.ids + [id] %}{% endif %}{% endfor %}
 
-## Extra manifests
+## Plain manifests
 
-Deployed by every instance{% if opted.ids %} but {% for id in opted.ids %}[{{ m.where(model.instances[id]) }}]({{ link("instance", id) }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}, from {{ m.source(first.cluster, "catalog", extra, extra) }}:
+The extra manifests of the app, deployed by every instance{% if opted.ids %} but {% for id in opted.ids %}[{{ m.where(model.instances[id]) }}]({{ link("instance", id) }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.
 
-{{ m.manifests(first.cluster, "catalog", extra, app.extraManifests) }}
+{{ m.manifests(first.cluster, [[app.extraManifestObjects, levels(ids[0])[0]]], levels=false) }}
 {% endif %}
 {% else %}
 `{{ app.name }}` has no instance.

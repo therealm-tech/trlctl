@@ -46,6 +46,9 @@ pub struct CatalogApp {
     /// instance deploys unless its effective configuration sets
     /// `extraManifests` to `false`.
     pub extra_manifests: Vec<String>,
+    /// The Kubernetes objects those extra manifests declare, in file and
+    /// document order.
+    pub extra_manifest_objects: Vec<ManifestObject>,
     /// The ids of the app's instances.
     pub instances: Vec<String>,
 }
@@ -111,11 +114,20 @@ pub struct Instance {
     /// The Helm values files of the levels that exist, least specific first;
     /// empty for a source that is not a Helm chart.
     pub values_files: Vec<LevelFile>,
+    /// The effective Helm values those files set, merged as Helm merges
+    /// them; empty for a source that is not a Helm chart.
+    pub values: Resolved,
     /// The extra manifests of its app the instance deploys: none when its
     /// effective configuration sets `extraManifests` to `false`.
     pub extra_manifests: Vec<String>,
+    /// The Kubernetes objects those extra manifests declare, in file and
+    /// document order.
+    pub extra_manifest_objects: Vec<ManifestObject>,
     /// The plain manifests of the instance's `manifests/`.
     pub manifests: Vec<String>,
+    /// The Kubernetes objects those manifests declare, in file and document
+    /// order.
+    pub manifest_objects: Vec<ManifestObject>,
     /// The documentation of the four levels, least specific first: the
     /// `README.md` of each stacks on the instance's documentation.
     pub documentation: Vec<LevelDocumentation>,
@@ -182,6 +194,19 @@ pub enum Level {
 pub struct LevelFile {
     pub level: Level,
     pub path: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+/// An object a plain manifest declares; a file that is not one, such as a
+/// document without `kind`, declares none, and the rest of the model is still
+/// exported.
+pub struct ManifestObject {
+    /// The manifest declaring it, relative to its layout root.
+    pub file: String,
+    pub kind: String,
+    pub name: String,
 }
 
 #[derive(Debug, Serialize)]

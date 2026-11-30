@@ -3,14 +3,14 @@ use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context, Result, bail};
 use minijinja::syntax::SyntaxConfig;
 use minijinja::value::{Kwargs, Serde, Value as Template};
 use minijinja::{Environment, Error, ErrorKind, State, UndefinedBehavior};
-use regex::Captures;
+use regex::{Captures, Regex};
 use serde_json::{Map, Value};
 use tracing::{debug, warn};
 
@@ -944,10 +944,50 @@ fn markdown_filter(
     })
 }
 
+/// A Markdown link whose text, in backticks or not, may be its own target.
+static SELF_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\[(`?)([^\[\]`\n]+)(`?)\]\(\s*<?([^)\s>]+)>?\s*\)").expect("valid regex")
+});
+
+/// Shortens to the file name the text of the relative links that spell out
+/// their own target: the path, relative to the document, means nothing on
+/// the page it is rendered into.
+fn name_self_links(content: &str) -> String {
+    SELF_LINK
+        .replace_all(content, |captures: &Captures| {
+            let whole = captures.get(0).expect("match").as_str();
+            let (open, text, close, target) =
+                (&captures[1], &captures[2], &captures[3], &captures[4]);
+            if open != close || text != target || !is_relative(target) {
+                return whole.to_owned();
+            }
+            let file = target.split(['#', '?']).next().unwrap_or_default();
+            let name = file
+                .trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .unwrap_or(file);
+            if name.is_empty() || name == "." || name == ".." {
+                return whole.to_owned();
+            }
+            let slash = if file.ends_with('/') { "/" } else { "" };
+            format!(
+                "[{open}{name}{slash}{close}]{}",
+                &whole[1 + open.len() + text.len() + close.len() + 1..]
+            )
+        })
+        .into_owned()
+}
+
+fn is_relative(target: &str) -> bool {
+    !target.is_empty() && !target.starts_with(['/', '#']) && !target.contains(':')
+}
+
 fn rewrite_links(content: &str, path: &str, role: Role, page: &str, site: &Site) -> String {
     let base = Path::new(path).parent().unwrap_or(Path::new(""));
+    let content = name_self_links(content);
     REFERENCE
-        .replace_all(content, |captures: &Captures| {
+        .replace_all(&content, |captures: &Captures| {
             let whole = captures.get(0).expect("match");
             let Some(target) = captures.get(1).or_else(|| captures.get(2)) else {
                 return whole.as_str().to_owned();
@@ -1172,7 +1212,9 @@ fn passthrough(page: &Page, site: &Site) -> Result<String> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{Forge, LinkStyle, RouteBase, Site, before_heading, first_heading, headings};
+    use super::{
+        Forge, LinkStyle, RouteBase, Site, before_heading, first_heading, headings, name_self_links,
+    };
     use crate::docs::model::Repo;
 
     fn site(style: LinkStyle) -> Site {
@@ -1201,6 +1243,28 @@ mod tests {
         site.cluster_forges
             .insert("lab".to_owned(), (None, Forge::from_clusters([&repo])));
         site
+    }
+
+    #[test]
+    fn names_by_its_file_a_link_that_spells_out_its_own_path() {
+        for (from, to) in [
+            ("[`../a/b.yaml`](../a/b.yaml)", "[`b.yaml`](../a/b.yaml)"),
+            (
+                "[../a/b.yaml]( <../a/b.yaml> )",
+                "[b.yaml]( <../a/b.yaml> )",
+            ),
+            ("[`../../apps/x/`](../../apps/x/)", "[`x/`](../../apps/x/)"),
+            ("[`b.md#c`](b.md#c)", "[`b.md`](b.md#c)"),
+            ("[the file](../a/b.yaml)", "[the file](../a/b.yaml)"),
+            ("[`a/`](../../a/)", "[`a/`](../../a/)"),
+            (
+                "[https://x.io/a](https://x.io/a)",
+                "[https://x.io/a](https://x.io/a)",
+            ),
+            ("[`..`](..)", "[`..`](..)"),
+        ] {
+            assert_eq!(name_self_links(from), to, "{from}");
+        }
     }
 
     #[test]

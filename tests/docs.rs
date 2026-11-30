@@ -46,6 +46,18 @@ fn resolves_every_instance_of_the_worked_example() {
         Some("clusters/prod-eu-1/envs/prod/apps/whoami/default/argocd.yaml")
     );
     assert_eq!(whoami.manifests.len(), 2);
+    let objects: Vec<(&str, &str)> = whoami
+        .manifest_objects
+        .iter()
+        .map(|object| (object.kind.as_str(), object.name.as_str()))
+        .collect();
+    assert_eq!(
+        objects,
+        [
+            ("HorizontalPodAutoscaler", "whoami"),
+            ("PodDisruptionBudget", "whoami"),
+        ]
+    );
 }
 
 #[test]
@@ -272,4 +284,67 @@ fn prints_the_violations_on_stderr_and_nothing_on_stdout() {
         .code(1)
         .stdout("")
         .stderr(contains("clusters/prod-eu-1/cluster.yaml"));
+}
+
+#[test]
+fn lists_every_object_of_a_manifest_and_skips_a_file_that_is_not_one() {
+    let (_dir, root) = example();
+    let manifests = root.join("clusters/prod-eu-1/envs/prod/apps/whoami/default/manifests");
+    fs::write(
+        manifests.join("pod-disruption-budget.yaml"),
+        "# comment only\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n---\n\
+         apiVersion: v1\nkind: List\nitems:\n  - apiVersion: v1\n    kind: Secret\n    metadata:\n      name: b\n",
+    )
+    .unwrap();
+    fs::write(
+        manifests.join("horizontal-pod-autoscaler.yaml"),
+        "apiVersion: v1\nkind: Secret\n",
+    )
+    .unwrap();
+    let model = export(&root, &root).unwrap();
+    let objects: Vec<(&str, &str, &str)> = model.instances[WHOAMI_PROD]
+        .manifest_objects
+        .iter()
+        .map(|o| {
+            (
+                o.file.rsplit('/').next().unwrap(),
+                o.kind.as_str(),
+                o.name.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        objects,
+        [
+            ("pod-disruption-budget.yaml", "ConfigMap", "a"),
+            ("pod-disruption-budget.yaml", "Secret", "b"),
+        ]
+    );
+}
+
+#[test]
+fn chains_the_values_files_that_set_each_helm_value() {
+    let (_dir, root) = example();
+    let model = export(&root, &root).unwrap();
+    let values = &model.instances[WHOAMI_PROD].values;
+    let chain: Vec<(Level, &str, &serde_json::Value)> = values.history["/whoami/replicaCount"]
+        .iter()
+        .map(|step| (step.level, step.file.as_str(), &step.value))
+        .collect();
+    assert_eq!(
+        chain,
+        [
+            (
+                Level::Catalogue,
+                "apps/whoami/values.yaml",
+                &serde_json::json!(1)
+            ),
+            (
+                Level::Env,
+                "envs/prod/apps/whoami/values.yaml",
+                &serde_json::json!(3)
+            ),
+        ]
+    );
+    assert_eq!(values.effective["whoami"]["replicaCount"], 3);
 }

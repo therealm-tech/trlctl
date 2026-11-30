@@ -17,12 +17,17 @@ The presets write their pages around apps:
   then every app with its chart, type, version and where it runs. A version
   shows when the app has a chart or a revision other than `HEAD`;
 - **an app's page**: its `README.md` and documents, then
-  - for an app with one instance, the instance itself: its configuration,
-    the catalogue then the env, cluster and instance levels nested in it,
-    each with the files that set something; its settings, each with the chain
-    of files that set it, the last one winning; the extra manifests of the app
-    it deploys, or the file that leaves them out; its plain manifests, by kind;
-    the `README.md` of the levels below the catalogue; its dependencies;
+  - for an app with one instance, the instance itself: its chart, version
+    and namespace; its configuration, a table of its files with a column per
+    level, in the order the levels apply; its overrides, the keys of
+    `app.yaml`, the binding files and the Helm values set at more than one
+    level, file by file, each with the value that wins and the ones it
+    overrides, a list compared item by item with the one it replaces, and a
+    file with more than 8 such keys folded; its plain manifests, those of its
+    `manifests/` and the extra manifests of the app it deploys, as the
+    objects they declare, by kind, with their name, file and level, or the
+    file that leaves the extra manifests out; the `README.md` of the levels
+    below the catalogue; its dependencies;
   - for an app with several, a table of its instances, their version and the
     files set below the catalogue, then the catalogue level once, and its
     extra manifests with the instances that leave them out;
@@ -120,6 +125,11 @@ the repository:
 ```sh
 trlctl docs render --out docs/layout --source-url 'https://git.example.com/org/gitops/src/branch/main/{path}'
 ```
+
+A relative link whose text is its own target, such as
+``[`../values.yaml`](../values.yaml)``, shows the file's name alone,
+`values.yaml`: the path is relative to the document, not to the page it lands
+on.
 
 A link to a file that does not exist stays as it is, so a
 site generator's link check reports it.

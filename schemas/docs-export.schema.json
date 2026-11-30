@@ -75,6 +75,13 @@
         "documentation": {
           "$ref": "#/$defs/Documentation"
         },
+        "extraManifestObjects": {
+          "description": "The Kubernetes objects those extra manifests declare, in file and\ndocument order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ManifestObject"
+          }
+        },
         "extraManifests": {
           "description": "The extra manifests of `apps/<app>/extra-manifests/`, which every\ninstance deploys unless its effective configuration sets\n`extraManifests` to `false`.",
           "type": "array",
@@ -93,6 +100,7 @@
       "required": [
         "documentation",
         "extraManifests",
+        "extraManifestObjects",
         "instances"
       ]
     },
@@ -293,6 +301,13 @@
         "env": {
           "type": "string"
         },
+        "extraManifestObjects": {
+          "description": "The Kubernetes objects those extra manifests declare, in file and\ndocument order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ManifestObject"
+          }
+        },
         "extraManifests": {
           "description": "The extra manifests of its app the instance deploys: none when its\neffective configuration sets `extraManifests` to `false`.",
           "type": "array",
@@ -303,6 +318,13 @@
         "instance": {
           "type": "string"
         },
+        "manifestObjects": {
+          "description": "The Kubernetes objects those manifests declare, in file and document\norder.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ManifestObject"
+          }
+        },
         "manifests": {
           "description": "The plain manifests of the instance's `manifests/`.",
           "type": "array",
@@ -312,6 +334,10 @@
         },
         "source": {
           "$ref": "#/$defs/Source"
+        },
+        "values": {
+          "description": "The effective Helm values those files set, merged as Helm merges\nthem; empty for a source that is not a Helm chart.",
+          "$ref": "#/$defs/Resolved"
         },
         "valuesFiles": {
           "description": "The Helm values files of the levels that exist, least specific first;\nempty for a source that is not a Helm chart.",
@@ -330,8 +356,11 @@
         "config",
         "bindings",
         "valuesFiles",
+        "values",
         "extraManifests",
+        "extraManifestObjects",
         "manifests",
+        "manifestObjects",
         "documentation",
         "dependencies",
         "dependents"
@@ -374,6 +403,27 @@
       "required": [
         "level",
         "path"
+      ]
+    },
+    "ManifestObject": {
+      "description": "An object a plain manifest declares; a file that is not one, such as a\ndocument without `kind`, declares none, and the rest of the model is still\nexported.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The manifest declaring it, relative to its layout root.",
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "kind",
+        "name"
       ]
     },
     "Platform": {

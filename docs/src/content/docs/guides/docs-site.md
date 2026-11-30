@@ -60,8 +60,8 @@ and fails on a broken internal link. Both run `npm run render`, that is
   graph, at versions trlctl's own tests build with;
 - `astro.config.mjs`, which reads `trlctl-site.json`, and a route
   middleware that builds the [sidebar](#the-sidebar) of the rendered pages;
-- `src/layout.css`, the styles of the rendered pages: the levels of a
-  configuration, their colours, the tables of settings and manifests;
+- `src/layout.css`, the styles of the rendered pages: the colours of the
+  levels, the table of a configuration, its overrides and manifests;
 - `src/content/docs/index.md`, the home page, next to which your own pages go;
 - a `.gitignore` that leaves out the dependencies, the build, and the rendered
   pages, which come from the layout.
