@@ -2,14 +2,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
 use predicates::str::contains;
 use tempfile::TempDir;
 use trlctl::validate::{Finding, Severity, validate};
 
 mod common;
-use common::copy_dir;
+use common::{copy_dir, trlctl};
 
 /// A temporary copy of the worked example, outside any Git checkout.
 struct Example {
@@ -113,15 +112,6 @@ impl Example {
             "no {severity:?} {section:?} finding on {file} mentioning {fragment:?} in {findings:#?}"
         );
     }
-}
-
-/// The binary, isolated from any `TRLCTL_*` variable of the calling shell.
-fn trlctl() -> assert_cmd::Command {
-    let mut cmd = cargo_bin_cmd!("trlctl");
-    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("TRLCTL_")) {
-        cmd.env_remove(name);
-    }
-    cmd
 }
 
 const WHOAMI_DEV: &str = "clusters/nonprod-1/envs/dev/apps/whoami/default/app.yaml";
@@ -396,11 +386,8 @@ fn never_prints_the_credentials_of_a_url() {
         "user:s3cr3t@git.example.com:platform/gitops.git",
     ] {
         git(&["remote", "set-url", "origin", origin]);
-        let mut cmd = cargo_bin_cmd!("trlctl");
-        for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("TRLCTL_")) {
-            cmd.env_remove(name);
-        }
-        cmd.arg("validate")
+        trlctl()
+            .arg("validate")
             .arg("--catalog")
             .arg(&example.root)
             .arg("--platform")

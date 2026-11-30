@@ -3,21 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::str::contains;
 use tempfile::TempDir;
 
 mod common;
-use common::copy_dir;
-
-/// The binary, isolated from any `TRLCTL_*` variable of the calling shell.
-fn trlctl() -> assert_cmd::Command {
-    let mut cmd = cargo_bin_cmd!("trlctl");
-    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("TRLCTL_")) {
-        cmd.env_remove(name);
-    }
-    cmd
-}
+use common::{copy_dir, trlctl};
 
 /// Every file under `dir`, by path relative to it, with its content.
 fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {

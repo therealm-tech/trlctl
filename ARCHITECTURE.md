@@ -7,11 +7,12 @@ that follows the
 [THEREALM GitOps layout specification](https://github.com/therealm-tech/layout-spec/blob/main/SPEC.md),
 of which it implements the core and the Argo CD binding:
 `init` writes a layout's skeleton, `validate` reads a layout and reports what
-breaks the specification, the `docs` commands document it, and `render`
-writes the Kubernetes objects each instance deploys. Every command but
-`render` works offline and holds no state between runs. `render` runs `helm`,
-`kustomize`, `jsonnet` and `git`, fetches the charts and Git sources the
-layout names, and keeps them in a cache
+breaks the specification, the `docs` commands document it, `render`
+writes the Kubernetes objects each instance deploys, and `sbom` inventories
+the charts and container images among them. Every command but `render` and
+`sbom` works offline and holds no state between runs. `render` and `sbom` run
+`helm`, `kustomize`, `jsonnet` and `git`, fetch the charts and Git sources the
+layout names, and keep them in a cache
 ([ADR 0001](docs/adr/0001-render-with-the-deploying-tools-and-fetch-sources.md)).
 trlctl does not talk to Argo CD or a cluster, nor fetch the repositories a
 `cluster.yaml` names. The commands and their flags are in the
@@ -35,6 +36,7 @@ flowchart LR
     cache["render/cache<br/>src/render/cache.rs"]
     tools["render/tools<br/>src/render/tools.rs"]
     output["output<br/>src/output.rs"]
+    sbom["sbom<br/>src/sbom.rs"]
   end
   gitbin["git binary"]
   renderers["helm, kustomize, jsonnet binaries"]
@@ -56,14 +58,16 @@ flowchart LR
   validate -->|"toplevel, origin URL"| git
   config -->|"is_git_url"| urls
   git -->|"subprocess, git -C dir"| gitbin
-  main -->|"render(catalog, platform, options, Binaries)"| render
-  render -->|"export: instances, sources, values files"| export
+  main -->|"export(catalog, platform)"| export
+  main -->|"render(model, options, Binaries)"| render
+  main -->|"documents(model, rendered)"| sbom
   export -->|"validate"| validate
   render -->|"chart, git tree"| cache
   cache -->|"helm pull, git fetch"| tools
   cache -->|"charts, commits"| cachedir
   render -->|"helm template, kustomize build, jsonnet"| tools
   render -->|"check, one file per object"| output
+  sbom -->|"check, one file per cluster"| output
   tools -->|"subprocess"| renderers
   tools -->|"subprocess"| gitbin
   renderers -->|"pull, remote bases"| remote
@@ -71,7 +75,7 @@ flowchart LR
 ```
 
 The `docs` commands are left out of the diagram but for `export`, which
-`render` reads its instances from.
+`render` and `sbom` read their instances from.
 
 The crate is a library ([`src/lib.rs`](src/lib.rs)) and a binary
 ([`src/main.rs`](src/main.rs)) on top of it, so the integration tests call
@@ -171,10 +175,18 @@ they test.
 - **[`src/render/cache.rs`](src/render/cache.rs)** — the cache of the charts
   and Git sources `render` fetches: a chart under its repository, name and
   version, a Git source under its repository and commit.
-- **[`src/output.rs`](src/output.rs)** — the output directory `docs render`
-  and `render` write into: which one they refuse, emptying it under
+- **[`src/sbom.rs`](src/sbom.rs)** — `sbom`: from the model of `docs export`
+  and the objects of `render`, a CycloneDX document per cluster.
+  [`src/sbom/workloads.rs`](src/sbom/workloads.rs) reads the images of the
+  pod spec of each workload kind,
+  [`src/sbom/image.rs`](src/sbom/image.rs) parses an image reference as the
+  container runtime does, and
+  [`src/sbom/cyclonedx.rs`](src/sbom/cyclonedx.rs) holds the part of the
+  CycloneDX 1.6 format written.
+- **[`src/output.rs`](src/output.rs)** — the output directory `docs render`,
+  `render` and `sbom` write into: which one they refuse, emptying it under
   `--clean`, and writing a file in it; and the cache directories `render`
-  refuses.
+  and `sbom` refuse.
 - **[`src/urls.rs`](src/urls.rs)** — URL forms: a Git repository URL, a Helm
   chart repository or OCI registry, the `https://` form of a remote, and the
   normalised form two URLs of one repository share.
@@ -337,6 +349,24 @@ Jsonnet file declares.
 every object of every instance, keys sorted, to a file named after its kind,
 group, namespace and name.
 
+### `sbom`
+
+`sbom` checks the output directory, runs `docs export`, and renders every
+instance as `render` does, without writing the objects. Each instance becomes
+a component of its cluster's document, holding:
+
+- its chart, when its source is one: the name and the revision of a chart
+  with `chart`, with the repository it is pulled from, or the `name` and
+  `version` of the `Chart.yaml` of a chart of the repo catalogue;
+- an image per distinct reference in the `initContainers`, `containers` and
+  `ephemeralContainers` of the pod spec of its Pods, Deployments,
+  StatefulSets, DaemonSets, ReplicaSets, Jobs and CronJobs, with the
+  workloads that run it.
+
+The `dependencies` of the document are the instances' resolved
+`dependencies` of `docs export` (§8.5). `write` writes each document to
+`<cluster>.cdx.json`.
+
 ## Design decisions
 
 **Errors and warnings.** An error is a rule of the specification broken, and
@@ -417,6 +447,17 @@ changed. An object keeps the namespace it carries: whether a kind is
 namespaced is known to the cluster only, so the instance's namespace is not
 written into objects that have none, and is given beside them to the code
 that reads the objects.
+
+**An inventory, not an image SBOM.** `sbom` lists which image runs where; what
+an image holds is a scanner's job, which reads the registry. Images are named
+as the container runtime resolves a reference, `nginx` as
+`docker.io/library/nginx:latest`, so one image written two ways is one
+component. A tag is not resolved to a digest: that needs the registries,
+which the rest of `sbom` does not. Charts and images are nested in their
+instance's component rather than listed once for the cluster, since the
+question an inventory answers is where something runs. The documents carry
+no timestamp and no serial number, so the same layout gives the same bytes,
+as `render` does.
 
 **`docs export` refuses a layout with a violation.** The model of a broken
 layout has no defined meaning: an instance of an app missing from the
@@ -517,7 +558,7 @@ path cannot tell apart from nesting; RFC 6901 escapes them.
 ## Invariants
 
 - **`validate` never writes**, to the layouts or anywhere else.
-- **`render` writes only under `--out` and its cache directory**, never into
+- **`render` and `sbom` write only under `--out` and their cache directory**, never into
   a checkout: a chart whose dependencies it builds is copied out first.
 - **trlctl never reads a credential**: the URLs it passes to `helm` and `git`
   have none, and those binaries authenticate on their own.
@@ -550,5 +591,8 @@ path cannot tell apart from nesting; RFC 6901 escapes them.
 - **`render` reproduces Argo CD's defaults only**: Kustomize build options,
   Helm parameters, or a release name the reference chart's
   `application.helm.releaseName` sets, are not read.
+- **`sbom` sees only the images a workload's pod spec names**: an image a
+  custom resource names and an operator pulls, or one pulled at runtime, is
+  not listed, and an image given by tag has no digest.
 - **Kustomize remote bases are not cached**: `kustomize` fetches them on
   every run.

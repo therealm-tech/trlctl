@@ -17,8 +17,8 @@ use self::cache::Cache;
 pub use self::objects::Object;
 use self::objects::{from_json, from_yaml};
 pub use self::tools::{Binaries, Capabilities, Tools};
-use crate::docs::export::{export, kind_by_content};
-use crate::docs::model::{Instance, Level};
+use crate::docs::export::kind_by_content;
+use crate::docs::model::{Export, Instance, Level};
 use crate::names::shortened;
 use crate::output::{self, unwritable};
 use crate::validate::source::normalise;
@@ -56,22 +56,22 @@ impl Rendered {
     }
 }
 
-/// Renders every instance of the layout whose repo catalogue is at `catalog`
-/// and repo platform at `platform`, in the order of their ids.
+/// Renders every instance of `model`, the layout
+/// [`export`](crate::docs::export::export) resolved from `catalog` and
+/// `platform`, in the order of their ids.
 ///
 /// # Errors
 ///
-/// [`InvalidLayout`](crate::docs::export::InvalidLayout) when `trlctl
-/// validate` would fail on the layout; any other error when a file cannot be
-/// read, a source cannot be fetched or rendered, a manifest is not a
-/// Kubernetes object, or an instance deploys one object twice.
+/// When a file cannot be read, a source cannot be fetched or rendered, a
+/// manifest is not a Kubernetes object, or an instance deploys one object
+/// twice.
 pub fn render(
+    model: &Export,
     catalog: &Path,
     platform: &Path,
     options: &Options,
     tools: &impl Tools,
 ) -> Result<Vec<Rendered>> {
-    let model = export(catalog, platform)?;
     let renderer = Renderer {
         catalog,
         platform,

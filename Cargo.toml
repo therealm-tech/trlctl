@@ -45,6 +45,7 @@ url = "2.5.8"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
+jsonschema = { version = "0.63.2", default-features = false }
 mockall = "0.15.0"
 predicates = "3.1.4"
 schemars = "1.2.3"

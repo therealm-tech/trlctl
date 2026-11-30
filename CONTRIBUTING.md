@@ -70,6 +70,12 @@ task test -- --test validate rejects_a_revision_without_url
   repository is gone. The unit tests of
   [`src/render/cache.rs`](src/render/cache.rs) check the chart cache with a
   mock of the binaries.
+- **`tests/sbom.rs`** runs `trlctl sbom` on small layouts of plain
+  manifests and on the fixture, and checks every document against the
+  CycloneDX 1.6 JSON Schema vendored in
+  [`tests/fixtures/cyclonedx/`](tests/fixtures/cyclonedx/), under its
+  Apache 2.0 licence. The unit tests of [`src/sbom/`](src/sbom/) cover each
+  workload kind and the parsing of image references.
 - **`tests/common/`** holds the helpers the integration tests share.
 - **`tests/render.rs`** renders the fixture with each preset and with
   template directories, and asserts the pages, their links and the copied
@@ -91,9 +97,10 @@ Regenerate it after changing the model, and raise `SCHEMA_VERSION` in
 task schema
 ```
 
-No test needs a container runtime or a cluster. One needs a network:
-rendering the fixture in `tests/manifests.rs` pulls the `argo-cd` chart from
-ghcr.io and the Kustomize remote base of `katib` from GitHub.
+No test needs a container runtime or a cluster. Two need a network:
+rendering the fixture in `tests/manifests.rs` and `tests/sbom.rs` pulls the
+`argo-cd` chart from ghcr.io and the Kustomize remote base of `katib` from
+GitHub.
 
 The suite with its line and region coverage, and the
 [documentation site's](#writing-the-documentation) tests with theirs, which

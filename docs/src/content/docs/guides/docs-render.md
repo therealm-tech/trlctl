@@ -2,7 +2,7 @@
 title: Render the documentation
 description: Turn a layout into a documentation site with trlctl docs render.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 `trlctl docs render` turns a layout into documentation pages: Markdown to
