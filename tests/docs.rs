@@ -18,12 +18,31 @@ fn example() -> (TempDir, PathBuf) {
     (dir, root)
 }
 
+/// The worked example split in two repo platforms sharing its catalogue:
+/// `prod-eu-1` moves to `edge`, with an `envs/prod/` of its own that sets
+/// nothing for `whoami`.
+fn split() -> (TempDir, PathBuf, PathBuf) {
+    let (dir, root) = example();
+    let edge = dir.path().join("edge");
+    fs::create_dir_all(edge.join("clusters")).unwrap();
+    fs::create_dir_all(edge.join("envs/prod")).unwrap();
+    fs::rename(
+        root.join("clusters/prod-eu-1"),
+        edge.join("clusters/prod-eu-1"),
+    )
+    .unwrap();
+    fs::write(root.join("envs/prod/README.md"), "# Prod\n").unwrap();
+    fs::write(edge.join("envs/prod/README.md"), "# Prod on the edge\n").unwrap();
+    (dir, root, edge)
+}
+
 const WHOAMI_PROD: &str = "prod-eu-1/prod/whoami/default";
+const ARGOCD_PROD: &str = "mgmt-1/prod/argocd/default";
 
 #[test]
 fn resolves_every_instance_of_the_worked_example() {
     let (_dir, root) = example();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     assert_eq!(model.instances.len(), 10);
     assert_eq!(model.dependency_graph.nodes.len(), 10);
     let whoami = &model.instances[WHOAMI_PROD];
@@ -63,7 +82,7 @@ fn resolves_every_instance_of_the_worked_example() {
 #[test]
 fn lists_the_extra_manifests_of_an_app_and_of_the_instances_that_deploy_them() {
     let (_dir, root) = example();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     let policies = [
         "apps/whoami/extra-manifests/network-policies/allow-http.yaml",
         "apps/whoami/extra-manifests/network-policies/allow-same-namespace.yaml",
@@ -86,7 +105,7 @@ fn lists_the_extra_manifests_of_an_app_and_of_the_instances_that_deploy_them() {
 #[test]
 fn chains_the_level_files_that_set_each_value() {
     let (_dir, root) = example();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     let argocd = &model.instances[WHOAMI_PROD].bindings["argocd"];
     let chain: Vec<(Level, &str, &serde_json::Value)> = argocd.history["/syncOptions"]
         .iter()
@@ -116,7 +135,7 @@ fn chains_the_level_files_that_set_each_value() {
 #[test]
 fn stacks_the_readme_of_each_level() {
     let (_dir, root) = example();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     let levels: Vec<(Level, Option<&str>)> = model.instances[WHOAMI_PROD]
         .documentation
         .iter()
@@ -154,13 +173,11 @@ fn stacks_the_readme_of_each_level() {
 #[test]
 fn documents_the_places_outside_instances() {
     let (_dir, root) = example();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     assert!(model.shared_layout_root);
     assert!(model.catalog.documentation.is_none());
     assert_eq!(
-        model
-            .platform
-            .documentation
+        model.platform.documentation[0]
             .readme
             .as_ref()
             .map(|d| d.path.as_str()),
@@ -180,7 +197,7 @@ fn documents_the_places_outside_instances() {
 #[test]
 fn links_dependencies_both_ways() {
     let (_dir, root) = example();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     let (policies, quotas) = (
         "nonprod-1/dev/team-network-policies/default",
         "nonprod-1/dev/team-quotas/default",
@@ -207,7 +224,7 @@ fn lists_only_the_assets_a_document_references() {
         "# Troubleshooting\n\n![flow](img/flow.png)\n",
     )
     .unwrap();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     assert_eq!(
         model.catalog.apps["whoami"].documentation.assets,
         ["apps/whoami/docs/img/flow.png"]
@@ -224,7 +241,7 @@ fn keeps_credentials_out_of_repository_urls() {
          revision: main\n",
     )
     .unwrap();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     let json = serde_json::to_string(&model).unwrap();
     assert!(!json.contains("s3cret"));
     assert_eq!(
@@ -237,16 +254,113 @@ fn keeps_credentials_out_of_repository_urls() {
 fn documents_a_catalogue_with_its_own_layout_root() {
     let (_catalog_dir, catalog) = example();
     let (_platform_dir, platform) = example();
-    let model = export(&catalog, &platform).unwrap();
+    let model = export(&catalog, &[&platform]).unwrap();
     assert!(!model.shared_layout_root);
     assert!(model.catalog.documentation.is_some());
+}
+
+#[test]
+fn merges_the_envs_of_several_repo_platforms_by_name() {
+    let (_dir, root, edge) = split();
+    let model = export(&root, &[&root, &edge]).unwrap();
+    assert_eq!(model.platform.documentation.len(), 2);
+    assert_eq!(model.platform.documentation[1].repository, Some(1));
+    let clusters: Vec<(&str, usize)> = model
+        .platform
+        .clusters
+        .iter()
+        .map(|(name, cluster)| (name.as_str(), cluster.repository))
+        .collect();
+    assert_eq!(
+        clusters,
+        [("mgmt-1", 0), ("nonprod-1", 0), ("prod-eu-1", 1)]
+    );
+    let prod = &model.platform.envs["prod"];
+    assert!(prod.instances.iter().any(|id| id == ARGOCD_PROD));
+    assert!(prod.instances.iter().any(|id| id == WHOAMI_PROD));
+    let readmes: Vec<(Option<usize>, &str)> = prod
+        .documentation
+        .iter()
+        .map(|d| {
+            let readme = d.readme.as_ref().unwrap();
+            (d.repository, readme.content.as_str())
+        })
+        .collect();
+    assert_eq!(
+        readmes,
+        [(Some(0), "# Prod\n"), (Some(1), "# Prod on the edge\n")]
+    );
+    assert_eq!(model.instances.len(), 10);
+}
+
+#[test]
+fn resolves_the_env_level_from_the_repository_of_the_cluster() {
+    let (_dir, root, edge) = split();
+    let model = export(&root, &[&root, &edge]).unwrap();
+    let env_values = |id: &str| -> Vec<String> {
+        model.instances[id]
+            .values_files
+            .iter()
+            .filter(|f| f.level == Level::Env)
+            .map(|f| f.path.clone())
+            .collect()
+    };
+    assert_eq!(
+        env_values(ARGOCD_PROD),
+        ["envs/prod/apps/argocd/values.yaml"]
+    );
+    assert!(
+        root.join("envs/prod/apps/whoami/values.yaml").is_file(),
+        "the first repo platform sets values for whoami in prod"
+    );
+    assert!(env_values(WHOAMI_PROD).is_empty());
+    let env_level = model.instances[WHOAMI_PROD]
+        .documentation
+        .iter()
+        .find(|l| l.level == Level::Env)
+        .unwrap();
+    assert_eq!(env_level.documentation.repository, Some(1));
+}
+
+#[test]
+fn refuses_a_cluster_name_two_repo_platforms_hold() {
+    let (_dir, root, edge) = split();
+    copy_dir(
+        &edge.join("clusters/prod-eu-1"),
+        &root.join("clusters/prod-eu-1"),
+    );
+    let error = export(&root, &[&root, &edge]).unwrap_err().to_string();
+    assert!(error.contains("`prod-eu-1`"), "{error}");
+    assert!(error.contains(&root.display().to_string()), "{error}");
+    assert!(error.contains(&edge.display().to_string()), "{error}");
+}
+
+#[test]
+fn prints_the_model_of_several_repo_platforms() {
+    let (_dir, root, edge) = split();
+    let output = cargo_bin_cmd!("trlctl")
+        .args(["docs", "export", "--catalog"])
+        .arg(&root)
+        .arg("--platform")
+        .arg(&root)
+        .arg("--platform")
+        .arg(&edge)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let model: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(model["platform"]["clusters"]["prod-eu-1"]["repository"], 1);
+    assert_eq!(
+        model["platform"]["documentation"].as_array().unwrap().len(),
+        2
+    );
 }
 
 #[test]
 fn refuses_an_invalid_layout() {
     let (_dir, root) = example();
     fs::remove_file(root.join("clusters/prod-eu-1/cluster.yaml")).unwrap();
-    let error = export(&root, &root).unwrap_err();
+    let error = export(&root, &[&root]).unwrap_err();
     let InvalidLayout(findings) = error.downcast::<InvalidLayout>().unwrap();
     assert!(
         findings
@@ -267,7 +381,7 @@ fn prints_the_model_as_json() {
         .unwrap();
     assert!(output.status.success());
     let model: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(model["schemaVersion"], 1);
+    assert_eq!(model["schemaVersion"], 2);
     assert_eq!(model["specVersion"], "2.0");
 }
 
@@ -301,7 +415,7 @@ fn lists_every_object_of_a_manifest_and_skips_a_file_that_is_not_one() {
         "apiVersion: v1\nkind: Secret\n",
     )
     .unwrap();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     let objects: Vec<(&str, &str, &str)> = model.instances[WHOAMI_PROD]
         .manifest_objects
         .iter()
@@ -325,7 +439,7 @@ fn lists_every_object_of_a_manifest_and_skips_a_file_that_is_not_one() {
 #[test]
 fn chains_the_values_files_that_set_each_helm_value() {
     let (_dir, root) = example();
-    let model = export(&root, &root).unwrap();
+    let model = export(&root, &[&root]).unwrap();
     let values = &model.instances[WHOAMI_PROD].values;
     let chain: Vec<(Level, &str, &serde_json::Value)> = values.history["/whoami/replicaCount"]
         .iter()

@@ -52,8 +52,14 @@ With `--templates`, the pages are those of the
 per document, every instance and env included.
 
 It takes the same `--catalog` and `--platform` as
-[`validate`](/guides/validate/), and refuses a layout with a violation like
-[`docs export`](/guides/docs-export/). The [example layout](/example/) is
+[`docs export`](/guides/docs-export/), `--platform` repeated for the
+[clusters of several repo platforms](/guides/docs-export/#several-repo-platforms),
+and refuses a layout with a violation like it. Several repo platforms render as
+one site: an env's page holds the `README.md` of its `envs/<env>/` in each of
+them, and the root `README.md` of each repo platform after the first gets a
+guide page of its own, `guide-2`, `guide-3` and so on. Two documentation files
+that would land on the same page, such as a `docs/upgrades.md` in two repo
+platforms, are an error rather than one overwriting the other. The [example layout](/example/) is
 the specification's worked example, rendered with the `starlight` preset.
 
 ## Presets
@@ -116,11 +122,14 @@ clusters read different revisions:
 | GitLab | `https://<host>/<group>/<repo>/-/blob/<revision>/<path>` | `…/-/tree/<revision>/<path>` |
 | Gitea, Forgejo | `https://<host>/<org>/<repo>/src/<revision>/<path>` | the same |
 
-The forge is read from the clusters' `cluster.yaml`, for each role: when every
-cluster reads the role from one repository on `github.com`, or on a host whose
-name contains `gitlab`, `gitea` or `forgejo`. Any other forge, or clusters that read a role from different
-repositories, needs `--source-url`, a URL with `{path}` for the file's path in
-the repository:
+The forge is read from the clusters' `cluster.yaml`, for the repo catalogue
+and for each repo platform: when every cluster reads the catalogue, or every
+cluster of a repo platform reads that platform, from one repository on
+`github.com`, or on a host whose name contains `gitlab`, `gitea` or
+`forgejo`. A link from a document goes to the forge of the repository holding
+the file it links to. Any other forge, or clusters that read a role from
+different repositories, needs `--source-url`, a URL with `{path}` for the
+file's path in the repository, which then serves every repository:
 
 ```sh
 trlctl docs render --out docs/layout --source-url 'https://git.example.com/org/gitops/src/branch/main/{path}'

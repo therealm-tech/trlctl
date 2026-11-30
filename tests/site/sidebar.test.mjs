@@ -63,6 +63,17 @@ test("lays the menu out by section, apps flat and instances left out", () => {
 	);
 });
 
+test("lists the guide of every repository among the guides", () => {
+	assert.deepEqual(
+		regroup(
+			link("", "Overview"),
+			link("guide/", "GitOps"),
+			link("guide-2/", "Edge"),
+		),
+		["Overview", "GitOps", "Edge"],
+	);
+});
+
 test("leaves out the envs when there is only one", () => {
 	assert.deepEqual(regroup(link("", "Overview"), link("envs/prod/", "prod")), [
 		"Overview",

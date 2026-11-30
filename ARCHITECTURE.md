@@ -142,8 +142,8 @@ they test.
   references through a relative Markdown link, image or HTML `src`.
 - **[`src/docs/forge.rs`](src/docs/forge.rs)** — the forge URL of a
   repository file: GitHub, GitLab, Gitea or Forgejo, from the repository and
-  revision the clusters read a role at, together or one by one, or a
-  `--source-url` template.
+  revision the clusters read the catalogue or their repo platform at,
+  together or one by one, or a `--source-url` template.
 - **[`src/docs/site.rs`](src/docs/site.rs)** — `docs site`: it writes the
   Starlight project committed under [`src/docs/site/`](src/docs/site/),
   embedded in the binary, and its `trlctl-site.json`: the title, URL and base,
@@ -289,13 +289,17 @@ status.
 
 ### `docs export`
 
-`export` first runs `validate` and returns its errors, as `InvalidLayout`, when
-there are any. On a valid layout, it reads the catalogue's apps and each env's
-levels once, then walks each cluster: for every instance it collects the level
+`export` first runs `validate` on the catalogue with each repo platform and
+returns their errors, as `InvalidLayout`, when there are any. On a valid
+layout, it reads the catalogue's apps and the env levels of each repo platform
+once, then walks each cluster of each repo platform, refusing a cluster name
+two of them hold: for every instance it collects the level
 directories that exist, resolves the effective `app.yaml` and `argocd.yaml`
 configurations with the history of each value, whose last step is its
 provenance, derives the source from the effective configuration and the
-cluster's `cluster.yaml`, and gathers the documentation of its four levels. Once an env's instances on a cluster are known, their
+cluster's `cluster.yaml`, and gathers the documentation of its four levels.
+The env, cluster and instance levels all come from the cluster's own repo
+platform. Once an env's instances on a cluster are known, their
 `dependencies` resolve to instance ids; the dependents and the graph follow
 from those. The catalogue, env and cluster indexes only list instance ids.
 
@@ -303,9 +307,10 @@ from those. The catalogue, env and cluster indexes only list instance ids.
 
 `render` takes the model of `export`, then plans its output before writing
 anything: the path of every page, and of every document and asset by its
-place in the layout. The platform's files keep their paths and the
+place in the layout. The platforms' files keep their paths and the
 catalogue's go under `catalog/`, so the relative links between a place's
-`README.md` and its `docs/` stay valid. It then checks the output directory,
+`README.md` and its `docs/` stay valid; two files landing on one path fail the
+render before anything is written. It then checks the output directory,
 empties it when `--clean` is set, renders the pages and copies the assets.
 The `markdown` filter rewrites a link of an embedded document by resolving it
 in the layout, finding where that file landed, and linking there from the
@@ -395,6 +400,19 @@ outside a checkout, `init` needs its URLs from the flags or the prompt, and
 platform live in one repository or in two. `validate` takes both roots, which
 default to the same directory, and `init` creates either role or both, so one
 code path serves both arrangements.
+
+**One product, several repo platforms.** Each `cluster.yaml` names its own
+repo platform, so an organisation may keep some clusters in a repository of
+their own, sharing the catalogue. The `docs` commands take every repo platform
+and document them as one product: a cluster name is unique across them, as
+its instance ids require; envs merge by name, as the clusters running `prod`
+run one env whatever repository holds them; and an instance's env level comes
+from its own cluster's repository, the one Argo CD reads for it. The model
+names a repo platform by its index, the order the roots are given in: a
+checkout path changes from one machine to the next, and a repository URL
+neither exists for a repo platform without clusters nor tells apart two layout
+roots in one repository. Two documentation files that would land on one page
+are an error, since keeping either would silently drop the other.
 
 **Normalised URLs, and which mismatch is an error.** URLs are compared once
 reduced to host and path, lowercased, whatever the transport, credentials,

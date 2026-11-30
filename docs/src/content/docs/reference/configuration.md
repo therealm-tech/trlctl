@@ -37,7 +37,7 @@ its flag or variable, `trlctl init` fails.
 | Variable | Flag | Default | Description |
 | --- | --- | --- | --- |
 | `TRLCTL_CATALOG` | `--catalog` | `.` | Layout root of the repo catalogue, the directory holding `apps/` |
-| `TRLCTL_PLATFORM` | `--platform` | `.` | Layout root of the repo platform, the directory holding `envs/` and `clusters/` |
+| `TRLCTL_PLATFORM` | `--platform` | `.` | Layout root of the repo platform, the directory holding `envs/` and `clusters/`; the `docs` commands take several, the flag repeated or the roots separated by `,` |
 
 ## `validate`
 

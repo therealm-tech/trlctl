@@ -21,6 +21,30 @@ It takes the same `--catalog` and `--platform` as
 [`validate`](/guides/validate/), and prints nothing when the layout has a
 violation: it lists the violations on stderr and exits with `1`.
 
+## Several repo platforms
+
+Each `cluster.yaml` names its own repo platform, so the clusters of one
+product may live in several repositories sharing one repo catalogue. Repeat
+`--platform`, or separate the layout roots with `,`, to export them as one
+layout:
+
+```sh
+trlctl docs export --catalog ../catalogue --platform ../platform --platform ../edge > layout.json
+```
+
+- The model holds the clusters of every repo platform. Two clusters of the
+  same name, in two repo platforms, are an error that names both.
+- Envs merge by name: an env lists its instances on every cluster, and the
+  documentation of its `envs/<env>/` in each repo platform that has one.
+- An instance resolves its env level from the repo platform of its own
+  cluster, never from another one.
+- `platform.documentation` lists the documentation at the layout root of each
+  repo platform, in the order they are given. A repo platform is known by its
+  index in that list: a cluster's `repository` and a documentation's
+  `repository` give it, and the paths of a documentation are relative to that
+  repository's layout root. The `repository` of the catalogue's documentation
+  is `null`.
+
 ## The model
 
 The model is keyed by instance id, `<cluster>/<env>/<app>/<instance>`, and

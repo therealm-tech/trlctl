@@ -128,7 +128,7 @@ struct RenderingArgs {
 #[derive(Subcommand)]
 enum DocsCommand {
     /// Print the resolved layout as JSON, for documentation templates
-    Export(LayoutArgs),
+    Export(DocsLayoutArgs),
     /// Render the layout's documentation into a directory, from a preset or your templates
     Render(RenderArgs),
     /// Create a Starlight site that renders the layout's documentation
@@ -155,7 +155,7 @@ struct ServeArgs {
 #[derive(Args)]
 struct SiteArgs {
     #[command(flatten)]
-    layout: LayoutArgs,
+    layout: DocsLayoutArgs,
 
     /// Directory to create the site in; must be empty or missing
     #[arg(env = "TRLCTL_DOCS_SITE_DIR")]
@@ -181,7 +181,7 @@ struct SiteArgs {
 #[derive(Args)]
 struct RenderArgs {
     #[command(flatten)]
-    layout: LayoutArgs,
+    layout: DocsLayoutArgs,
 
     /// Directory to render into; must be empty unless `--clean` is set
     #[arg(long, env = "TRLCTL_DOCS_OUT", required_unless_present = "site")]
@@ -234,7 +234,8 @@ struct RenderArgs {
     /// documentation point there, e.g.
     /// `https://git.example.com/org/repo/src/branch/main/{path}`. Without it,
     /// they point at GitHub, GitLab, Gitea or Forgejo when every cluster reads
-    /// the role from one repository there.
+    /// the catalogue, or every cluster of a repo platform reads that platform,
+    /// from one repository there.
     #[arg(long, env = "TRLCTL_DOCS_SOURCE_URL", value_parser = source_url, conflicts_with = "site")]
     source_url: Option<String>,
 }
@@ -296,6 +297,28 @@ struct LayoutArgs {
     /// Layout root of the repo platform (the directory holding `envs/` and `clusters/`)
     #[arg(long, env = "TRLCTL_PLATFORM", default_value = ".")]
     platform: PathBuf,
+}
+
+/// The layout roots of a product whose clusters may live in several repo
+/// platforms sharing one repo catalogue.
+#[derive(Args)]
+struct DocsLayoutArgs {
+    /// Layout root of the repo catalogue (the directory holding `apps/`)
+    #[arg(long, env = "TRLCTL_CATALOG", default_value = ".")]
+    catalog: PathBuf,
+
+    /// Layout root of a repo platform (the directory holding `envs/` and `clusters/`)
+    ///
+    /// Repeat it, or separate the roots with `,`, to document the clusters of
+    /// several repo platforms as one product: their envs merge by name, and a
+    /// cluster name must be unique across them.
+    #[arg(
+        long,
+        env = "TRLCTL_PLATFORM",
+        default_value = ".",
+        value_delimiter = ','
+    )]
+    platform: Vec<PathBuf>,
 }
 
 #[derive(Args)]
@@ -384,11 +407,15 @@ fn run_validate(args: &ValidateArgs) -> Result<ExitCode> {
 fn run_render(args: &ManifestsArgs) -> Result<ExitCode> {
     let (catalog, platform) = (&args.layout.catalog, &args.layout.platform);
     // Fails before any fetch, which may take long.
-    trlctl::output::check(&args.out, catalog, platform, args.clean)?;
+    trlctl::output::check(
+        &args.out,
+        &[catalog.as_path(), platform.as_path()],
+        args.clean,
+    )?;
     let cache = args.rendering.cache_dir()?;
     trlctl::output::check_cache(&cache, &args.out, catalog, platform)?;
     let options = args.rendering.options(&cache);
-    with_model(catalog, platform, |model| {
+    with_model(catalog, std::slice::from_ref(platform), |model| {
         let rendered =
             manifests::render(&model, catalog, platform, &options, &manifests::Binaries)?;
         for file in manifests::write(&rendered, &args.out, args.clean, catalog, platform)? {
@@ -401,11 +428,15 @@ fn run_render(args: &ManifestsArgs) -> Result<ExitCode> {
 fn run_sbom(args: &SbomArgs) -> Result<ExitCode> {
     let (catalog, platform) = (&args.layout.catalog, &args.layout.platform);
     // Fails before any fetch, which may take long.
-    trlctl::output::check(&args.out, catalog, platform, args.clean)?;
+    trlctl::output::check(
+        &args.out,
+        &[catalog.as_path(), platform.as_path()],
+        args.clean,
+    )?;
     let cache = args.rendering.cache_dir()?;
     trlctl::output::check_cache(&cache, &args.out, catalog, platform)?;
     let options = args.rendering.options(&cache);
-    with_model(catalog, platform, |model| {
+    with_model(catalog, std::slice::from_ref(platform), |model| {
         let rendered =
             manifests::render(&model, catalog, platform, &options, &manifests::Binaries)?;
         let documents = sbom::documents(&model, &rendered, catalog)?;
@@ -444,7 +475,7 @@ impl RenderingArgs {
     }
 }
 
-fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {
+fn run_docs_export(args: &DocsLayoutArgs) -> Result<ExitCode> {
     with_model(&args.catalog, &args.platform, |model| {
         println!("{}", serde_json::to_string_pretty(&model)?);
         Ok(())
@@ -459,7 +490,7 @@ fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
         base: args.base.as_deref(),
         source_url: args.source_url.as_deref(),
         catalog: &args.layout.catalog,
-        platform: &args.layout.platform,
+        platforms: &args.layout.platform,
     })?;
     for file in written {
         println!("{}", args.dir.join(file).display());
@@ -475,7 +506,7 @@ fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
 /// are resolved.
 struct Plan {
     catalog: PathBuf,
-    platform: PathBuf,
+    platforms: Vec<PathBuf>,
     out: PathBuf,
     templates: Option<PathBuf>,
     preset: Preset,
@@ -503,7 +534,7 @@ impl Plan {
         }
         Ok(Self {
             catalog: args.layout.catalog.clone(),
-            platform: args.layout.platform.clone(),
+            platforms: args.layout.platform.clone(),
             out: args.out.clone().context("--out is required")?,
             templates: args.templates.clone(),
             preset: args.preset,
@@ -521,7 +552,7 @@ impl Plan {
         let site = site::load(dir)?;
         Ok(Self {
             catalog: site.catalog,
-            platform: site.platform,
+            platforms: site.platforms,
             out: site.out,
             templates: None,
             preset: Preset::Starlight,
@@ -543,7 +574,7 @@ impl Plan {
             model,
             &render::Options {
                 catalog: &self.catalog,
-                platform: &self.platform,
+                platforms: &self.platforms,
                 templates,
                 link_style: self.link_style,
                 route_base: self.route_base.clone(),
@@ -557,7 +588,7 @@ impl Plan {
     /// Exports the layout and renders it, reporting the result on stderr; a
     /// violation is reported and leaves `owned` as it was.
     fn pass(&self, owned: &mut bool) -> Result<()> {
-        match export(&self.catalog, &self.platform).and_then(|model| self.render(&model, *owned)) {
+        match export(&self.catalog, &self.platforms).and_then(|model| self.render(&model, *owned)) {
             Ok(files) => {
                 *owned = true;
                 eprintln!("rendered {} files into {}", files.len(), self.out.display());
@@ -574,7 +605,8 @@ impl Plan {
     }
 
     fn watched(&self) -> Vec<&Path> {
-        let mut paths = vec![self.catalog.as_path(), self.platform.as_path()];
+        let mut paths = vec![self.catalog.as_path()];
+        paths.extend(self.platforms.iter().map(PathBuf::as_path));
         if let Some(templates) = &self.templates {
             paths.push(templates);
         }
@@ -660,7 +692,7 @@ fn run_docs_render(args: &RenderArgs) -> Result<ExitCode> {
     if plan.watch {
         return run_docs_watch(&plan);
     }
-    with_model(&plan.catalog, &plan.platform, |model| {
+    with_model(&plan.catalog, &plan.platforms, |model| {
         for file in plan.render(&model, plan.clean)? {
             println!("{}", plan.out.join(file).display());
         }
@@ -695,10 +727,10 @@ fn run_docs_watch(plan: &Plan) -> Result<ExitCode> {
 /// exits with `EXIT_VIOLATIONS` when it has none.
 fn with_model(
     catalog: &Path,
-    platform: &Path,
+    platforms: &[PathBuf],
     f: impl FnOnce(Export) -> Result<()>,
 ) -> Result<ExitCode> {
-    match export(catalog, platform) {
+    match export(catalog, platforms) {
         Ok(model) => f(model).map(|()| ExitCode::SUCCESS),
         Err(error) => match error.downcast::<InvalidLayout>() {
             Ok(InvalidLayout(findings)) => {

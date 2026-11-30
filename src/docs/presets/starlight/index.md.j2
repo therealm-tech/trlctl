@@ -5,13 +5,16 @@ sidebar:
   label: "Overview"
 ---
 
-{% set root = model.platform.documentation %}
-{% if root.readme %}
-{{ root.readme | markdown(strip_title=true, lead=true) }}
+{% set roots = model.platform.documentation %}
+{% set readmes = roots | selectattr("readme") | map(attribute="readme") | list %}
+{% for readme in readmes %}
+{{ readme | markdown(strip_title=true, lead=true) }}
 
-{% endif %}
+{% endfor %}
 {% set catalog_docs = model.catalog.documentation %}
-{% set docs = root.docs + (catalog_docs.docs if catalog_docs else []) %}
+{% set all = namespace(docs=[]) %}
+{% for root in roots %}{% set all.docs = all.docs + root.docs %}{% endfor %}
+{% set docs = all.docs + (catalog_docs.docs if catalog_docs else []) %}
 <div class="tl-links">
 {% for name in model.platform.clusters %}
 <a href="{{ link("cluster", name) }}">{{ name }}</a>
@@ -31,9 +34,9 @@ sidebar:
 <a href="{{ (readme or doc) | href }}">{{ readme.title if readme else parts[-2] }}</a>
 {% endif %}
 {% endfor %}
-{% if root.readme %}
-<a href="{{ root.readme | href }}">Repository guide</a>
-{% endif %}
+{% for readme in readmes %}
+<a href="{{ readme | href }}">{{ "Repository guide" if readmes | length == 1 else readme.title }}</a>
+{% endfor %}
 {% if catalog_docs and catalog_docs.readme %}
 <a href="{{ catalog_docs.readme | href }}">Catalogue guide</a>
 {% endif %}

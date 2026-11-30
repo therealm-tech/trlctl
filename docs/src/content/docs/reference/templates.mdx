@@ -66,9 +66,11 @@ Every template receives:
   its `name`), `instance` (the model's instance, with its `id`), or `doc`.
 
 Every document of the model, a `README.md`, a `BOOTSTRAP.md` or a page of
-`docs/`, also carries `role` (`catalog` or `platform`), `title` (its first
-level-one heading, else its file name) and `output` (the path of its page,
-`null` for a `README.md`, which has none).
+`docs/`, also carries `role` (`catalog` or `platform`), `repository` (the
+index of its repo platform, `null` for the catalogue), `title` (its first
+level-one heading, else its file name), `output` (the path of its page,
+`null` for a `README.md`, which has none) and `source` (its URL on the forge
+of its repository, `null` when none is known).
 
 The inventory's index page reads the whole `model`: it walks
 `model.instances`, keyed by instance id, with MiniJinja's `items` filter, and

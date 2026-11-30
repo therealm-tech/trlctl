@@ -19,8 +19,10 @@ trlctl docs site site
 
 It creates `site/` and prints the files it wrote. The directory must be
 missing or empty. `--catalog` and `--platform` name the layout roots when they
-are not the current directory, as for [`validate`](/guides/validate/); the site
-records them relative to itself, so it works from any clone.
+are not the current directory, as for [`docs export`](/guides/docs-export/),
+`--platform` repeated for the
+[clusters of several repo platforms](/guides/docs-export/#several-repo-platforms);
+the site records them relative to itself, so it works from any clone.
 
 `--title` sets the site's title. Once the site is served somewhere, `--site`
 records its public URL and `--base` the path it is served under, such as
