@@ -53,6 +53,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: run the tests
         run: task test
+      - name: package the crate
+        run: task package
 
   site-test:
     name: site-test

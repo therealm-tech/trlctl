@@ -8,11 +8,13 @@ authors = ["Guillaume Leroy <gleroy@therealm.tech>"]
 repository = "https://github.com/therealm-tech/trlctl"
 readme = "README.md"
 license = "MIT"
+# Anchored at the root: these are gitignore patterns, and an unanchored
+# `docs/` also drops `src/docs/` from the published crate.
 exclude = [
-    ".github/",
-    "docs/",
-    "packaging/",
-    "scripts/",
+    "/.github/",
+    "/docs/",
+    "/packaging/",
+    "/scripts/",
 ]
 keywords = [
     "argocd",
