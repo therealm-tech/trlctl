@@ -9,5 +9,7 @@ pub mod docs;
 pub mod git;
 pub mod init;
 pub mod names;
+pub mod output;
+pub mod render;
 pub mod urls;
 pub mod validate;

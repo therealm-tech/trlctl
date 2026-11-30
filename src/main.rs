@@ -15,6 +15,7 @@ use trlctl::docs::render::{self, LinkStyle, Preset, RouteBase, Templates};
 use trlctl::docs::site;
 use trlctl::docs::watch::watch;
 use trlctl::init::{self, Prompt, Scope};
+use trlctl::render as manifests;
 use trlctl::validate::{Finding, Severity, validate};
 
 /// Exit status when a command fails: bad usage, unreadable files, refused write.
@@ -60,9 +61,41 @@ enum Command {
     Init(InitArgs),
     /// Check a layout against the specification
     Validate(ValidateArgs),
+    /// Write the Kubernetes objects each instance deploys, one file per object
+    Render(ManifestsArgs),
     /// Document a layout
     #[command(subcommand)]
     Docs(DocsCommand),
+}
+
+#[derive(Args)]
+struct ManifestsArgs {
+    #[command(flatten)]
+    layout: LayoutArgs,
+
+    /// Directory to write into, as `<cluster>/<env>/<app>/<instance>/`; must be empty unless `--clean` is set
+    #[arg(long, env = "TRLCTL_RENDER_OUT")]
+    out: PathBuf,
+
+    /// Empty the output directory before writing into it
+    #[arg(long, env = "TRLCTL_RENDER_CLEAN", value_parser = BoolishValueParser::new())]
+    clean: bool,
+
+    /// Directory the charts and Git sources fetched are kept in between runs
+    ///
+    /// Defaults to `trlctl` under `$XDG_CACHE_HOME`, or under `~/.cache`.
+    #[arg(long, env = "TRLCTL_CACHE_DIR")]
+    cache_dir: Option<PathBuf>,
+
+    /// Kubernetes version Helm charts are rendered for, e.g. `1.34.0`; Helm's default when unset
+    #[arg(long, env = "TRLCTL_KUBE_VERSION")]
+    kube_version: Option<String>,
+
+    /// API versions Helm charts see as available, besides Helm's defaults, e.g. `monitoring.coreos.com/v1`
+    ///
+    /// Comma-separated, or the flag repeated.
+    #[arg(long, env = "TRLCTL_API_VERSIONS", value_delimiter = ',')]
+    api_versions: Vec<String>,
 }
 
 #[derive(Subcommand)]
@@ -263,6 +296,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Init(args) => run_init(args),
         Command::Validate(args) => run_validate(&args),
+        Command::Render(args) => run_render(&args),
         Command::Docs(DocsCommand::Export(args)) => run_docs_export(&args),
         Command::Docs(DocsCommand::Render(args)) => run_docs_render(&args),
         Command::Docs(DocsCommand::Site(args)) => run_docs_site(&args),
@@ -317,6 +351,49 @@ fn run_validate(args: &ValidateArgs) -> Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+fn run_render(args: &ManifestsArgs) -> Result<ExitCode> {
+    let (catalog, platform) = (&args.layout.catalog, &args.layout.platform);
+    // Fails before any fetch, which may take long.
+    trlctl::output::check(&args.out, catalog, platform, args.clean)?;
+    let cache = match &args.cache_dir {
+        Some(dir) => dir.clone(),
+        None => default_cache_dir()?,
+    };
+    let options = manifests::Options {
+        cache: &cache,
+        capabilities: manifests::Capabilities {
+            kube_version: args.kube_version.clone(),
+            api_versions: args.api_versions.clone(),
+        },
+    };
+    let rendered = match manifests::render(catalog, platform, &options, &manifests::Binaries) {
+        Ok(rendered) => rendered,
+        Err(error) => {
+            return match error.downcast::<InvalidLayout>() {
+                Ok(InvalidLayout(findings)) => {
+                    print_human(&findings, &mut io::stderr());
+                    Ok(ExitCode::from(EXIT_VIOLATIONS))
+                }
+                Err(error) => Err(error),
+            };
+        }
+    };
+    for file in manifests::write(&rendered, &args.out, args.clean, catalog, platform)? {
+        println!("{}", args.out.join(file).display());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `trlctl` under the XDG cache directory, `~/.cache` when it is unset.
+fn default_cache_dir() -> Result<PathBuf> {
+    let base = match std::env::var_os("XDG_CACHE_HOME").filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(std::env::var_os("HOME").context("HOME is unset: pass --cache-dir")?)
+            .join(".cache"),
+    };
+    Ok(base.join("trlctl"))
 }
 
 fn run_docs_export(args: &LayoutArgs) -> Result<ExitCode> {

@@ -470,9 +470,14 @@ fn catalogue_kind(catalog: &Path, app: &str, path: &str) -> Result<&'static str>
     if path == format!("apps/{app}/jsonnet") {
         return Ok("jsonnet");
     }
-    let dir = catalog.join(path);
+    kind_by_content(&catalog.join(path))
+}
+
+/// Layout specification §8.3, for a source that is Kustomize, Jsonnet or
+/// plain manifests by the content of `dir`.
+pub(crate) fn kind_by_content(dir: &Path) -> Result<&'static str> {
     let mut jsonnet = false;
-    for entry in entries(&dir)? {
+    for entry in entries(dir)? {
         let name = entry.file_name();
         if KUSTOMIZATION_FILES.iter().any(|k| name == *k) {
             return Ok("kustomize");

@@ -8,6 +8,9 @@ use predicates::str::contains;
 use tempfile::TempDir;
 use trlctl::validate::{Finding, Severity, validate};
 
+mod common;
+use common::copy_dir;
+
 /// A temporary copy of the worked example, outside any Git checkout.
 struct Example {
     _dir: TempDir,
@@ -109,19 +112,6 @@ impl Example {
                 && f.message.contains(fragment)),
             "no {severity:?} {section:?} finding on {file} mentioning {fragment:?} in {findings:#?}"
         );
-    }
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
     }
 }
 

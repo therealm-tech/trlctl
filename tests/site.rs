@@ -3,6 +3,9 @@ use std::fs;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::str::contains;
 
+mod common;
+use common::copy_dir;
+
 #[test]
 fn creates_a_site_that_renders_the_layout_around_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -135,17 +138,4 @@ fn serve_asks_for_the_dependencies_first() {
         .assert()
         .code(2)
         .stderr(contains("run `npm ci` in it first"));
-}
-
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
 }

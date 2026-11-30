@@ -6,6 +6,9 @@ use tempfile::TempDir;
 use trlctl::docs::export::export;
 use trlctl::docs::render::{LinkStyle, Options, Preset, RouteBase, Templates, render};
 
+mod common;
+use common::copy_dir;
+
 /// A temporary copy of the worked example, outside any Git checkout, and an
 /// output directory next to it.
 struct Site {
@@ -61,19 +64,6 @@ impl Site {
 
     fn read(&self, path: &str) -> String {
         fs::read_to_string(self.out().join(path)).unwrap()
-    }
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
     }
 }
 
