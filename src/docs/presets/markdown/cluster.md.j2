@@ -1,44 +1,40 @@
-{% block frontmatter %}{% endblock %}
-{% block heading %}
+{% import "markdown/macros.j2" as m %}
 # {{ page.title }}
 
-{% endblock %}
 {% if cluster.documentation.readme %}
 {{ cluster.documentation.readme | markdown(strip_title=true) }}
 
 {% endif %}
-{% if cluster.documentation.docs %}
-## Documentation
-
-{% for item in cluster.documentation.docs %}
-- [{{ item.title }}]({{ item | href }})
+| | |
+| --- | --- |
+| Envs | {% for name in cluster.envs %}[{{ name }}](#{{ name | lower }}){% if not loop.last %} · {% endif %}{% endfor %} |
+{% for role, label in [("catalog", "Catalogue"), ("platform", "Platform")] %}
+{% set repo = cluster.repo[role] %}
+| {{ label }} | {{ m.source(cluster.name, role, "", repo.url) }} at `{{ repo.revision }}`{% if repo.path %}, in `{{ repo.path }}`{% endif %} |
 {% endfor %}
-
-{% endif %}
-## Repositories
-
-| Role | Repository | Revision | Layout root |
-| --- | --- | --- | --- |
-| Catalogue | `{{ cluster.repo.catalog.url }}` | `{{ cluster.repo.catalog.revision }}` | `{{ cluster.repo.catalog.path or "/" }}` |
-| Platform | `{{ cluster.repo.platform.url }}` | `{{ cluster.repo.platform.revision }}` | `{{ cluster.repo.platform.path or "/" }}` |
 {% if cluster.bootstrap %}
-
-## Bootstrap
-
-{{ cluster.bootstrap | markdown(strip_title=true, shift=1) }}
+| Bootstrap | [{{ cluster.bootstrap.title or "BOOTSTRAP.md" }}]({{ cluster.bootstrap | href }}) |
 {% endif %}
+{{ m.documents(cluster.documentation) }}
 {% for env_name, env in cluster.envs | items %}
 
-## [{{ env_name }}]({{ link("env", env_name) }})
+## {{ env_name }}
 
+{% if link("env", env_name) != link("index") %}
+[Env page]({{ link("env", env_name) }})
+
+{% endif %}
 {% if env.documentation.readme %}
-{{ env.documentation.readme | markdown(strip_title=true, shift=2) }}
+{{ env.documentation.readme | markdown(strip_title=true, shift=1) }}
 
 {% endif %}
 {% for item in env.documentation.docs %}
 - [{{ item.title }}]({{ item | href }})
 {% endfor %}
+| App | Chart | Version | Set for {{ cluster.name }} · {{ env_name }} |
+| --- | --- | --- | --- |
 {% for id in env.instances %}
-- [{{ model.instances[id].app }}/{{ model.instances[id].instance }}]({{ link("instance", id) }})
+{% set instance = model.instances[id] %}
+| [{{ instance.app }}{% if instance.instance != "default" %} · {{ instance.instance }}{% endif %}]({{ link("instance", id) }}) | {% if instance.source.chart %}`{{ instance.source.chart }}`{% endif %} | {{ m.version(instance) }} | {{ m.below(id, instance) }} |
 {% endfor %}
 {% endfor %}

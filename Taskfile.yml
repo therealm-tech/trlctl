@@ -76,10 +76,10 @@ tasks:
       - npm ci --prefix docs
 
   site:test:
-    desc: Test the sidebar of, then build and serve with npm, the site `trlctl docs site` creates for the worked example
+    desc: Test the menu and links of, then build and serve with npm, the site `trlctl docs site` creates for the worked example
     cmds:
       - cargo build
-      - node --test tests/site/sidebar.test.mjs
+      - node --test tests/site/*.test.mjs
       - scripts/site-test.sh
 
   build:

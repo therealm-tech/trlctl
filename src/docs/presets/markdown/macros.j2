@@ -1,0 +1,158 @@
+{#- The blocks the markdown pages share, in Markdown a forge renders. -#}
+{% set BINDINGS = {"argocd": "Argo CD"} %}
+{% set SETTINGS = {"/chart": "Chart", "/namespace": "Namespace", "/url": "Repository", "/path": "Path"} %}
+{% set LEVELS = {"catalogue": "catalogue", "env": "env", "clusterApp": "cluster", "instance": "instance"} %}
+
+{#- Text for a table cell, where `|` would end it. -#}
+{% macro cell(value) %}{{ (value if value is string else value | tojson) | replace("|", "\\|") }}{% endmacro %}
+
+{% macro basename(path) %}{{ path | trim("/") | split("/") | last }}{{ "/" if path is endingwith("/") else "" }}{% endmacro %}
+
+{#- `path` on its forge when the cluster's repository is on a known one, else as code. -#}
+{% macro source(cluster, role, path, text) -%}
+{% set url = source_url(cluster, role, path) if cluster else none -%}
+{% if url %}[`{{ text }}`]({{ url }}){% else %}`{{ text }}`{% endif %}
+{%- endmacro %}
+
+{#- What a level file sets, from its name: `app`, `values`, a binding, `manifests`. -#}
+{% macro file_label(path) -%}
+{% set name = basename(path) | replace(".yaml", "") | replace("/", "") -%}
+{{ BINDINGS[name] or name }}
+{%- endmacro %}
+
+{#- An instance as a reader tells it from the others: where it runs, and its
+    name unless it is `default`. -#}
+{% macro where(instance) -%}
+{{ instance.cluster }} · {{ instance.env }}{% if instance.instance != "default" %} · {{ instance.instance }}{% endif +%}
+{%- endmacro %}
+
+{% macro shows_version(instance) %}{{ "yes" if instance.source.chart or instance.source.revision != "HEAD" else "" }}{% endmacro %}
+
+{#- The version of an instance, with the level that sets it when that is not
+    the catalogue; nothing without a chart or a pinned revision. -#}
+{% macro version(instance) -%}
+{% if shows_version(instance) -%}
+{% set steps = instance.config.history["/revision"] -%}
+{% set level = (steps | last).level if steps else "catalogue" -%}
+`{{ instance.source.revision }}`{% if level != "catalogue" %} ({{ LEVELS[level] }}){% endif +%}
+{%- endif %}
+{%- endmacro %}
+
+{#- The files set below the catalogue for the instance `id`. -#}
+{% macro below(id, instance) -%}
+{% set ns = namespace(items=[]) -%}
+{% for level in levels(id)[1:] %}{% for file in level.files %}
+{% set url = source_url(instance.cluster, level.role, file) %}
+{% set ns.items = ns.items + [("[" ~ file_label(file) ~ "](" ~ url ~ ")" if url else file_label(file)) ~ " (" ~ LEVELS[level.level] ~ ")"] %}
+{% endfor %}{% endfor -%}
+{{ ns.items | join(", ") or "—" }}
+{%- endmacro %}
+
+{% macro level_item(cluster, level, depth) -%}
+{{ "  " * depth }}- **{{ level.name }}**{% if level.level != "catalogue" %} ({{ LEVELS[level.level] }}){% endif %} {% if level.files or level.documented %}{{ source(cluster, level.role, level.dir, level.dir) }}{% else %}`{{ level.dir }}`{% endif %}: {% for file in level.files %}{{ source(cluster, level.role, file, basename(file)) }}{% if not loop.last %}, {% endif %}{% else %}nothing set{% endfor +%}
+{%- endmacro %}
+
+{#- The catalogue, then the env, cluster and instance levels nested in it;
+    with `catalogue_only`, the catalogue alone. -#}
+{% macro configuration(id, instance, catalogue_only=false) -%}
+{% set all = levels(id) -%}
+{% if not catalogue_only %}
+Applied in this order, the last one wins:
+
+{% endif %}
+{{ level_item(instance.cluster, all[0], 0) }}
+{% if not catalogue_only %}
+{{ level_item(instance.cluster, all[1], 1) }}
+{{ level_item(instance.cluster, all[2], 2) }}
+{{ level_item(instance.cluster, all[3], 3) }}
+{%- endif %}
+{%- endmacro %}
+
+{#- Every value `app.yaml` sets, with the files that set it, the last one winning. -#}
+{% macro settings(id, instance) -%}
+{% set all = levels(id) -%}
+| Setting | Value | Set in, last wins |
+| --- | --- | --- |
+{% for pointer, steps in instance.config.history | items %}
+{% if pointer == "/revision" %}
+{% set label = "Version" if instance.source.chart else "Revision" %}
+{% else %}
+{% set label = SETTINGS[pointer] or "`" ~ pointer ~ "`" %}
+{% endif %}
+| {{ label }} | `{{ cell((steps | last).value) }}` | {% for step in steps %}{% set level = all | selectattr("level", "eq", step.level) | first %}{% if not loop.first %} → {% endif %}{% if not loop.last %}~~`{{ cell(step.value) }}`~~ {% endif %}{{ level.name }} {{ source(instance.cluster, level.role, step.file, basename(step.file)) }}{% endfor %} |
+{% endfor %}
+{%- endmacro %}
+
+{#- The plain manifests, grouped by kind: the directory under `manifests/` each sits in. -#}
+{% macro manifests(id, instance) -%}
+{% set base = (levels(id) | last).dir ~ "manifests/" -%}
+{% set ns = namespace(kinds=[]) -%}
+{% for path in instance.manifests %}{% set rel = path[base | length:] %}{% set kind = (rel | split("/") | first) if "/" in rel else "" %}{% if kind not in ns.kinds %}{% set ns.kinds = ns.kinds + [kind] %}{% endif %}{% endfor -%}
+| Kind | File |
+| --- | --- |
+{% for kind in ns.kinds %}
+{% set prefix = base ~ kind ~ "/" if kind else base %}
+{% for path in instance.manifests if path is startingwith(prefix) and (kind or "/" not in path[prefix | length:]) %}
+| {{ (kind or "—") if loop.first else "" }} | {{ source(instance.cluster, "platform", path, path[prefix | length:]) }} |
+{% endfor %}
+{% endfor %}
+{%- endmacro %}
+
+{#- Everything about one instance: configuration, settings, manifests, the
+    READMEs below the catalogue's, dependencies. -#}
+{% macro body(id, instance, instances) -%}
+{% set all = levels(id) -%}
+## Configuration
+
+{{ configuration(id, instance) }}
+{% if instance.config.history %}
+
+## Settings
+
+{{ settings(id, instance) }}
+{% endif %}
+{% if instance.manifests %}
+
+## Plain manifests
+
+In {{ source(instance.cluster, "platform", all[3].dir ~ "manifests/", all[3].dir ~ "manifests/") }}:
+
+{{ manifests(id, instance) }}
+{% endif %}
+{% for level in instance.documentation if level.level != "catalogue" and level.documentation.readme %}
+{% if loop.first %}
+
+## Notes
+{% endif %}
+
+### {{ (all | selectattr("level", "eq", level.level) | first).name }}
+
+{{ level.documentation.readme | markdown(strip_title=true, shift=2) }}
+{% for item in level.documentation.docs %}
+- [{{ item.title }}]({{ item | href }})
+{% endfor %}
+{% endfor %}
+{% if instance.dependencies or instance.dependents %}
+
+## Dependencies
+
+{% for other in instance.dependencies %}
+- Depends on [{{ instances[other].app }}, {{ where(instances[other]) }}]({{ link("instance", other) }})
+{% endfor %}
+{% for other in instance.dependents %}
+- Needed by [{{ instances[other].app }}, {{ where(instances[other]) }}]({{ link("instance", other) }})
+{% endfor %}
+{% endif %}
+{%- endmacro %}
+
+{#- A place's `docs/`, as links. -#}
+{% macro documents(documentation) -%}
+{% if documentation.docs %}
+
+## Documentation
+
+{% for item in documentation.docs %}
+- [{{ item.title }}]({{ item | href }})
+{% endfor %}
+{% endif %}
+{%- endmacro %}

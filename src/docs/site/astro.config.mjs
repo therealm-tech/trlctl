@@ -19,6 +19,7 @@ export default defineConfig({
 		starlight({
 			title: settings.title,
 			routeMiddleware: "./src/route-data.mjs",
+			customCss: ["./src/layout.css"],
 			sidebar: [{ label: "Layout", items: [{ autogenerate: { directory: "layout" } }] }],
 			plugins: [starlightLinksValidator()],
 		}),

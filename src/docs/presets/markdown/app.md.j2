@@ -1,24 +1,34 @@
-{% block frontmatter %}{% endblock %}
-{% block heading %}
+{% import "markdown/macros.j2" as m %}
 # {{ page.title }}
 
-{% endblock %}
+{% set ids = app.instances %}
+{% set first = model.instances[ids[0]] if ids else none %}
+[Apps]({{ link("index") }}#apps) › {{ app.name }}{% if first and first.source.chart %} · chart `{{ first.source.chart }}`{% endif %}{% if ids | length == 1 and m.shows_version(first) %} · version {{ m.version(first) }}{% endif +%}
+
 {% if app.documentation.readme %}
 {{ app.documentation.readme | markdown(strip_title=true) }}
 
 {% endif %}
-{% if app.documentation.docs %}
-## Documentation
+{{ m.documents(app.documentation) }}
+{% if ids | length == 1 %}
+{{ m.body(ids[0], first, model.instances) }}
+{% elif ids %}
+{% set ns = namespace(clusters=[]) %}
+{% for id in ids %}{% if model.instances[id].cluster not in ns.clusters %}{% set ns.clusters = ns.clusters + [model.instances[id].cluster] %}{% endif %}{% endfor %}
+## {{ ids | length }} instances on {{ ns.clusters | length }} {{ "cluster" if ns.clusters | length == 1 else "clusters" }}
 
-{% for item in app.documentation.docs %}
-- [{{ item.title }}]({{ item | href }})
+| Instance | Version | Set below the catalogue |
+| --- | --- | --- |
+{% for id in ids %}
+{% set instance = model.instances[id] %}
+| [{{ m.where(instance) }}]({{ link("instance", id) }}) | {{ m.version(instance) }} | {{ m.below(id, instance) }} |
 {% endfor %}
 
-{% endif %}
-## Instances
+## Catalogue
 
-{% for id in app.instances %}
-- [{{ id }}]({{ link("instance", id) }})
+What every instance starts from:
+
+{{ m.configuration(ids[0], first, catalogue_only=true) }}
 {% else %}
 `{{ app.name }}` has no instance.
-{% endfor %}
+{% endif %}

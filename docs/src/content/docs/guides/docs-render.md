@@ -10,11 +10,39 @@ browse on GitHub, pages for a Starlight site, or pages of your own templates.
 
 ## What it writes
 
-`render` writes one page for the layout, each app, env and cluster, and each
-instance, which stacks the `README.md` of its four levels and shows its source,
-its effective configuration and where each value is set, and its dependencies.
-The pages of the `docs/` directories and the files they reference come along,
-their relative links rewritten.
+The presets write their pages around apps:
+
+- **the layout's page**: the lead of the root `README.md`, links to the
+  clusters, their bootstrap, the groups of `docs/` and the repository guide,
+  then every app with its chart, type, version and where it runs. A version
+  shows when the app has a chart or a revision other than `HEAD`;
+- **an app's page**: its `README.md` and documents, then
+  - for an app with one instance, the instance itself: its configuration,
+    the catalogue then the env, cluster and instance levels nested in it,
+    each with the files that set something; its settings, each with the chain
+    of files that set it, the last one winning; its plain manifests, by kind;
+    the `README.md` of the levels below the catalogue; its dependencies;
+  - for an app with several, a table of its instances, their version and the
+    files set below the catalogue, then the catalogue level once;
+- **an instance's page**, only for an app with several instances: the same as
+  the page of an app with one, under a reminder of its app and its other
+  instances;
+- **a cluster's page**: its `README.md`, its repositories and bootstrap, then
+  a table of the apps of each env, with what is set for this cluster and env;
+- **an env's page**, only when there are several envs or the env is
+  documented: its `README.md`, then its apps on every cluster;
+- **a page per document**: each page of the `docs/` directories, each
+  cluster's `BOOTSTRAP.md`, and the root `README.md` in full, as the
+  repository guide. The files the documents reference come along, and their
+  relative links are rewritten.
+
+A link to an instance with no page of its own leads to its app's page, and
+so does a link to the `README.md` of one of its level directories; a link to
+an env with no page leads to the layout's page.
+
+With `--templates`, the pages are those of the
+[templates reference](/reference/templates/#template-files): one per place and
+per document, every instance and env included.
 
 It takes the same `--catalog` and `--platform` as
 [`validate`](/guides/validate/), and refuses a layout with a violation like
@@ -32,9 +60,11 @@ trlctl docs render --out docs/layout
 
 Or as the pages of a [Starlight](https://starlight.astro.build) site, with
 their frontmatter and links to its routes. The frontmatter holds each page's
-title and, but for the `docs/` documents, a short `sidebar.label`: the name of
-the app, env or cluster, the app of an instance, followed by `/<instance>` when
-it is not named `default`, and *Overview* for the layout's page. The Mermaid
+title and a short `sidebar.label` for the pages of places: the name of the
+app, env or cluster, where an instance runs, and *Overview* for the layout's
+page; *Bootstrap* and *Repository guide* for those documents. Its pages hold
+raw HTML that the `layout.css` of a [`docs site`](/guides/docs-site/) styles.
+The Mermaid
 diagram needs a Mermaid integration in the site, such as
 [astro-mermaid](https://github.com/joesaby/astro-mermaid), which
 [`docs site`](/guides/docs-site/) sets up. `--route-base` names the route the output directory is
@@ -89,8 +119,7 @@ the repository:
 trlctl docs render --out docs/layout --source-url 'https://git.example.com/org/gitops/src/branch/main/{path}'
 ```
 
-A link to `clusters/<cluster>/BOOTSTRAP.md` points at the cluster's page,
-which shows it. A link to a file that does not exist stays as it is, so a
+A link to a file that does not exist stays as it is, so a
 site generator's link check reports it.
 
 ## The output directory
