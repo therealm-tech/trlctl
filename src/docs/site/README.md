@@ -36,3 +36,14 @@ which `npm run render` runs, and `trlctl docs serve` read it.
 
 Your own pages go in `src/content/docs/`, next to `index.md`; link pages by
 their root-absolute route, such as `/layout/envs/dev/`.
+
+## Upgrade it
+
+The `.mjs` scripts and `layout.css` under `src/` belong to trlctl. After upgrading
+trlctl, bring them to its version:
+
+```sh
+trlctl docs site --upgrade .
+```
+
+The other files are the site's own, and stay as they are.

@@ -85,7 +85,8 @@ its flag or variable, `trlctl init` fails.
 
 | Variable | Flag | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `TRLCTL_DOCS_SITE_DIR` | `<DIR>` | yes | — | Directory to create the site in; must be empty or missing |
+| `TRLCTL_DOCS_SITE_DIR` | `<DIR>` | yes | — | Directory to create the site in, empty or missing; with `--upgrade`, the site to upgrade |
+| `TRLCTL_DOCS_SITE_UPGRADE` | `--upgrade` | no | `false` | Rewrite the files trlctl owns in the site, leaving the site's own as they are; takes none of the options below, nor the layout roots |
 | `TRLCTL_DOCS_SITE_TITLE` | `--title` | no | `GitOps layout` | Title of the site |
 | `TRLCTL_DOCS_SITE_URL` | `--site` | no | — | Public URL the site is served at |
 | `TRLCTL_DOCS_SITE_BASE` | `--base` | no | — | Path the site is served under when not `/` |

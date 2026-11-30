@@ -157,9 +157,24 @@ struct SiteArgs {
     #[command(flatten)]
     layout: DocsLayoutArgs,
 
-    /// Directory to create the site in; must be empty or missing
+    /// Directory to create the site in, empty or missing; with `--upgrade`, the site to upgrade
     #[arg(env = "TRLCTL_DOCS_SITE_DIR")]
     dir: PathBuf,
+
+    /// Rewrite the files trlctl owns in the site, leaving the site's own as they are
+    ///
+    /// Brings a site an older trlctl created to the running version: its
+    /// scripts and styles under `src/`, which the rendered pages rely on.
+    /// `trlctl-site.json`, `package.json`, `package-lock.json`,
+    /// `astro.config.mjs`, `.gitignore`, `README.md` and the site's pages stay
+    /// as they are.
+    #[arg(
+        long,
+        env = "TRLCTL_DOCS_SITE_UPGRADE",
+        value_parser = BoolishValueParser::new(),
+        conflicts_with_all = ["title", "site", "base", "source_url", "catalog", "platform"]
+    )]
+    upgrade: bool,
 
     /// Title of the site
     #[arg(long, env = "TRLCTL_DOCS_SITE_TITLE", default_value = "GitOps layout")]
@@ -483,6 +498,9 @@ fn run_docs_export(args: &DocsLayoutArgs) -> Result<ExitCode> {
 }
 
 fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
+    if args.upgrade {
+        return run_docs_site_upgrade(&args.dir);
+    }
     let written = site::scaffold(&site::Options {
         dir: &args.dir,
         title: &args.title,
@@ -499,6 +517,30 @@ fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
         "next: cd {} && npm ci && trlctl docs serve (needs Node.js and trlctl on the PATH)",
         args.dir.display()
     );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_docs_site_upgrade(dir: &Path) -> Result<ExitCode> {
+    let upgrade = site::upgrade(dir)?;
+    for file in &upgrade.written {
+        println!("{}", dir.join(file).display());
+    }
+    if upgrade.written.is_empty() {
+        eprintln!("{}: the files trlctl owns are up to date", dir.display());
+    }
+    if !upgrade.differing.is_empty() {
+        let files: Vec<String> = upgrade
+            .differing
+            .iter()
+            .map(|file| file.display().to_string())
+            .collect();
+        eprintln!(
+            "note: {} differ from what trlctl {} creates and were left as they are; \
+             create a site in another directory with `trlctl docs site` to compare them",
+            files.join(", "),
+            env!("CARGO_PKG_VERSION")
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }
 

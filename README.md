@@ -37,8 +37,8 @@ It implements the specification's core and its Argo CD binding, whose
 - `trlctl docs render` turns it into a documentation site: Markdown to browse
   on GitHub, pages for Starlight, or your own templates;
 - `trlctl docs site` creates a Starlight site that renders the layout's pages
-  on every run, and `trlctl docs serve` serves it, rendering the layout again
-  on every change.
+  on every run, and upgrades it to a new release with `--upgrade`;
+  `trlctl docs serve` serves it, rendering the layout again on every change.
 
 It works on local checkouts and does not talk to Argo CD or a cluster.
 Every command but `render` and `sbom` works offline; they fetch the charts and

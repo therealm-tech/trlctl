@@ -119,7 +119,12 @@ changes, copy it into `tests/fixtures/example/` again.
 
 `trlctl docs site` writes the Starlight project committed under
 [`src/docs/site/`](src/docs/site/), embedded in the binary, next to the
-`trlctl-site.json` it generates. Renovate bumps
+`trlctl-site.json` it generates. A file the site's users have no reason to
+edit belongs to trlctl: list it in `OWNED` in
+[`src/docs/site.rs`](src/docs/site.rs), so `trlctl docs site --upgrade`
+rewrites it.
+[`tests/fixtures/site-1.0.1/`](tests/fixtures/site-1.0.1/) is a site 1.0.1
+created, with a plugin and a page of its own, that a test upgrades. Renovate bumps
 its dependencies with the documentation site's. After changing it, or a
 dependency in it, refresh its lockfile and check that the project builds on
 the worked example:
