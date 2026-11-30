@@ -181,8 +181,9 @@ fn shows_the_extra_manifests_in_starlight() {
     let prod = site.read(WHOAMI_PROD);
     assert!(
         prod.contains(
-            "<tr class=\"tl-first\"><td class=\"tl-kind\" rowspan=\"3\">NetworkPolicy</td>\
-             <td><code>allow-http</code></td><td><span class=\"tl-side\"><span>allow-http.yaml</span>\
+            "<tr class=\"tl-first\"><td class=\"tl-kind\" rowspan=\"3\" title=\"NetworkPolicy\">NetworkPolicy</td>\
+             <td class=\"tl-name\"><code title=\"allow-http\" tabindex=\"0\">allow-http</code></td><td><span class=\"tl-side\">\
+             <span class=\"tl-file\" title=\"allow-http.yaml\"><span>allow-http.yaml</span></span>\
              <span class=\"tl-chip tl-lv-catalogue\" title=\"apps/whoami/\">catalogue</span></span></td></tr>"
         ),
         "{prod}"
@@ -808,7 +809,7 @@ fn shows_an_app_with_one_instance_on_its_page() {
     for part in [
         "<span class=\"tl-chip tl-lv-instance\">10.11.6</span>",
         "## Configuration\n",
-        "<table class=\"tl-matrix\">",
+        "<div class=\"tl-scroll\"><table class=\"tl-matrix\">",
         "<tr><th scope=\"row\">app.yaml</th>",
         "<a class=\"tl-chip tl-lv-clusterApp\" href=\"https://github.com/org/gitops/tree/main/clusters/mgmt-1/apps/argocd\" title=\"clusters/mgmt-1/apps/argocd/\">mgmt-1</a>",
         "<a href=\"https://github.com/org/gitops/blob/main/clusters/mgmt-1/envs/prod/apps/argocd/default/app.yaml\">app.yaml</a>",

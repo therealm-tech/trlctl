@@ -82,14 +82,14 @@
 {% if not catalogue_only %}
 <p class="tl-hint">Applied left to right. A file changes only the keys it sets; every other key keeps the value from the levels before it.</p>
 {% endif %}
-<table class="tl-matrix">
+<div class="tl-scroll"><table class="tl-matrix">
 <thead><tr><th></th>{% for level in shown %}<th>{% if not loop.first %}<span class="tl-arrow" aria-hidden="true">›</span> {% endif %}{{ level_chip(instance.cluster, level) }}</th>{% endfor %}</tr></thead>
 <tbody>
 {% for name in file_names(shown) | split("\n") if name %}
 <tr><th scope="row">{{ name }}</th>{% for level in shown %}{% set file = level.files | select("endingwith", "/" ~ name) | first %}<td>{% if file %}{{ source(instance.cluster, level.role, file, name) }}{% else %}<span class="tl-muted">—</span>{% endif %}</td>{% endfor %}</tr>
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 {%- endmacro %}
 
 {#- A JSON Pointer as the dotted path Helm's `--set` takes. -#}
@@ -170,7 +170,7 @@
 <tbody>
 {% for group in ns.rows | sort(attribute="kind") | groupby("kind") %}
 {% for row in group.list %}
-<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.list | length }}">{{ esc(group.grouper) }}</td>{% endif %}<td><code>{{ esc(row.name) }}</code></td><td>{% if chips %}<span class="tl-side">{% endif %}{{ source(cluster, row.level.role, row.file, basename(row.file)) }}{% if chips %}{{ chip(row.level.level, row.level.name, row.level.dir) }}</span>{% endif %}</td></tr>
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.list | length }}" title="{{ esc(group.grouper) }}">{{ esc(group.grouper) }}</td>{% endif %}<td class="tl-name"><code title="{{ esc(row.name) }}" tabindex="0">{{ esc(row.name) }}</code></td><td>{% if chips %}<span class="tl-side">{% endif %}<span class="tl-file" title="{{ esc(basename(row.file)) }}">{{ source(cluster, row.level.role, row.file, basename(row.file)) }}</span>{% if chips %}{{ chip(row.level.level, row.level.name, row.level.dir) }}</span>{% endif %}</td></tr>
 {% endfor %}
 {% endfor %}
 </tbody>
