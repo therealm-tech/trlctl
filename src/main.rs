@@ -10,6 +10,7 @@ use tracing_subscriber::EnvFilter;
 
 use trlctl::SPEC_VERSION;
 use trlctl::docs::export::{InvalidLayout, export};
+use trlctl::docs::inventory;
 use trlctl::docs::model::Export;
 use trlctl::docs::render::{self, LinkStyle, Preset, RouteBase, Templates};
 use trlctl::docs::site;
@@ -136,7 +137,7 @@ struct RenderingArgs {
 #[derive(Subcommand)]
 enum DocsCommand {
     /// Print the resolved layout as JSON, for documentation templates
-    Export(DocsLayoutArgs),
+    Export(ExportArgs),
     /// Render the layout's documentation into a directory, from a preset or your templates
     Render(RenderArgs),
     /// Create a Starlight site that renders the layout's documentation
@@ -150,6 +151,9 @@ struct ServeArgs {
     /// Site `trlctl docs site` created, with its dependencies installed (`npm ci`)
     #[arg(env = "TRLCTL_DOCS_SERVE_DIR", default_value = ".")]
     dir: PathBuf,
+
+    #[command(flatten)]
+    inventory: InventoryArgs,
 
     /// Arguments for `astro dev`, after `--`, e.g. `-- --port 4400`
     #[arg(
@@ -202,9 +206,33 @@ struct SiteArgs {
 }
 
 #[derive(Args)]
+struct ExportArgs {
+    #[command(flatten)]
+    layout: DocsLayoutArgs,
+
+    #[command(flatten)]
+    inventory: InventoryArgs,
+}
+
+/// The inventory `docs` commands add to the model.
+#[derive(Args)]
+struct InventoryArgs {
+    /// Directory of the inventory `trlctl sbom` wrote, to show what each instance runs
+    ///
+    /// Reads `<cluster>.cdx.json` for every cluster with instances. An
+    /// inventory missing a cluster or an instance, or holding an instance the
+    /// layout has not, is an error: it describes another state of the layout.
+    #[arg(long, env = "TRLCTL_DOCS_SBOM")]
+    sbom: Option<PathBuf>,
+}
+
+#[derive(Args)]
 struct RenderArgs {
     #[command(flatten)]
     layout: DocsLayoutArgs,
+
+    #[command(flatten)]
+    inventory: InventoryArgs,
 
     /// Directory to render into; must be empty unless `--clean` is set
     #[arg(long, env = "TRLCTL_DOCS_OUT", required_unless_present = "site")]
@@ -438,7 +466,7 @@ fn run_render(args: &ManifestsArgs) -> Result<ExitCode> {
     let cache = args.rendering.cache_dir()?;
     trlctl::output::check_cache(&cache, &args.out, catalog, platform)?;
     let options = args.rendering.options(&cache);
-    with_model(catalog, std::slice::from_ref(platform), |model| {
+    with_model(catalog, std::slice::from_ref(platform), None, |model| {
         let rendered =
             manifests::render(&model, catalog, platform, &options, &manifests::Binaries)?;
         for file in manifests::write(&rendered, &args.out, args.clean, catalog, platform)? {
@@ -456,30 +484,35 @@ fn run_sbom(args: &SbomArgs) -> Result<ExitCode> {
     let cache = args.rendering.cache_dir()?;
     trlctl::output::check_cache(&cache, &args.out, catalog, platform)?;
     let options = args.rendering.options(&cache);
-    with_model(catalog, std::slice::from_ref(platform), |mut model| {
-        if let Some(cluster) = cluster {
-            if !model.platform.clusters.contains_key(cluster) {
-                bail!(
-                    "{cluster} is no cluster of the layout: no `clusters/{cluster}/cluster.yaml`"
-                );
+    with_model(
+        catalog,
+        std::slice::from_ref(platform),
+        None,
+        |mut model| {
+            if let Some(cluster) = cluster {
+                if !model.platform.clusters.contains_key(cluster) {
+                    bail!(
+                        "{cluster} is no cluster of the layout: no `clusters/{cluster}/cluster.yaml`"
+                    );
+                }
+                model
+                    .instances
+                    .retain(|_, instance| instance.cluster == cluster);
+                if model.instances.is_empty() {
+                    eprintln!("{cluster} has no instances: nothing to inventory");
+                }
             }
-            model
-                .instances
-                .retain(|_, instance| instance.cluster == cluster);
-            if model.instances.is_empty() {
-                eprintln!("{cluster} has no instances: nothing to inventory");
+            let rendered =
+                manifests::render(&model, catalog, platform, &options, &manifests::Binaries)?;
+            let documents = sbom::documents(&model, &rendered, catalog)?;
+            for file in sbom::write(
+                &documents, &args.out, cluster, args.clean, catalog, platform,
+            )? {
+                println!("{}", args.out.join(file).display());
             }
-        }
-        let rendered =
-            manifests::render(&model, catalog, platform, &options, &manifests::Binaries)?;
-        let documents = sbom::documents(&model, &rendered, catalog)?;
-        for file in sbom::write(
-            &documents, &args.out, cluster, args.clean, catalog, platform,
-        )? {
-            println!("{}", args.out.join(file).display());
-        }
-        Ok(())
-    })
+            Ok(())
+        },
+    )
 }
 
 impl RenderingArgs {
@@ -510,11 +543,17 @@ impl RenderingArgs {
     }
 }
 
-fn run_docs_export(args: &DocsLayoutArgs) -> Result<ExitCode> {
-    with_model(&args.catalog, &args.platform, |model| {
-        println!("{}", serde_json::to_string_pretty(&model)?);
-        Ok(())
-    })
+fn run_docs_export(args: &ExportArgs) -> Result<ExitCode> {
+    let layout = &args.layout;
+    with_model(
+        &layout.catalog,
+        &layout.platform,
+        args.inventory.sbom.as_deref(),
+        |model| {
+            println!("{}", serde_json::to_string_pretty(&model)?);
+            Ok(())
+        },
+    )
 }
 
 fn run_docs_site(args: &SiteArgs) -> Result<ExitCode> {
@@ -577,6 +616,7 @@ struct Plan {
     clean: bool,
     watch: bool,
     source_url: Option<String>,
+    sbom: Option<PathBuf>,
     /// What the watch leaves out: the output, or the whole site, where Astro
     /// writes too.
     ignored: PathBuf,
@@ -585,7 +625,7 @@ struct Plan {
 impl Plan {
     fn from_args(args: &RenderArgs) -> Result<Self> {
         if let Some(dir) = &args.site {
-            return Self::for_site(dir, args.watch);
+            return Self::for_site(dir, args.watch, args.inventory.sbom.clone());
         }
         let link_style = args.link_style.unwrap_or(match args.templates {
             Some(_) => LinkStyle::Files,
@@ -605,12 +645,13 @@ impl Plan {
             clean: args.clean,
             watch: args.watch,
             source_url: args.source_url.clone(),
+            sbom: args.inventory.sbom.clone(),
             ignored: args.out.clone().context("--out is required")?,
         })
     }
 
     /// The pages of the site in `dir`, as `npm run render` and `docs serve` render them.
-    fn for_site(dir: &Path, watch: bool) -> Result<Self> {
+    fn for_site(dir: &Path, watch: bool, sbom: Option<PathBuf>) -> Result<Self> {
         let site = site::load(dir)?;
         Ok(Self {
             catalog: site.catalog,
@@ -623,6 +664,7 @@ impl Plan {
             clean: true,
             watch,
             source_url: site.source_url,
+            sbom,
             ignored: dir.to_owned(),
         })
     }
@@ -650,7 +692,9 @@ impl Plan {
     /// Exports the layout and renders it, reporting the result on stderr; a
     /// violation is reported and leaves `owned` as it was.
     fn pass(&self, owned: &mut bool) -> Result<()> {
-        match export(&self.catalog, &self.platforms).and_then(|model| self.render(&model, *owned)) {
+        match model(&self.catalog, &self.platforms, self.sbom.as_deref())
+            .and_then(|model| self.render(&model, *owned))
+        {
             Ok(files) => {
                 *owned = true;
                 eprintln!("rendered {} files into {}", files.len(), self.out.display());
@@ -672,6 +716,9 @@ impl Plan {
         if let Some(templates) = &self.templates {
             paths.push(templates);
         }
+        if let Some(sbom) = &self.sbom {
+            paths.push(sbom);
+        }
         paths
     }
 }
@@ -679,7 +726,7 @@ impl Plan {
 /// Renders the site's pages, starts `astro dev` in it, and renders again on
 /// every change to the layout until Ctrl-C or until Astro exits.
 fn run_docs_serve(args: &ServeArgs) -> Result<ExitCode> {
-    let plan = Plan::for_site(&args.dir, true)?;
+    let plan = Plan::for_site(&args.dir, true, args.inventory.sbom.clone())?;
     let astro = args.dir.join("node_modules/.bin/astro");
     if !astro.exists() {
         bail!(
@@ -754,12 +801,17 @@ fn run_docs_render(args: &RenderArgs) -> Result<ExitCode> {
     if plan.watch {
         return run_docs_watch(&plan);
     }
-    with_model(&plan.catalog, &plan.platforms, |model| {
-        for file in plan.render(&model, plan.clean)? {
-            println!("{}", plan.out.join(file).display());
-        }
-        Ok(())
-    })
+    with_model(
+        &plan.catalog,
+        &plan.platforms,
+        plan.sbom.as_deref(),
+        |model| {
+            for file in plan.render(&model, plan.clean)? {
+                println!("{}", plan.out.join(file).display());
+            }
+            Ok(())
+        },
+    )
 }
 
 /// Renders once, then again on every change, reporting each render on
@@ -790,9 +842,10 @@ fn run_docs_watch(plan: &Plan) -> Result<ExitCode> {
 fn with_model(
     catalog: &Path,
     platforms: &[PathBuf],
+    sbom: Option<&Path>,
     f: impl FnOnce(Export) -> Result<()>,
 ) -> Result<ExitCode> {
-    match export(catalog, platforms) {
+    match model(catalog, platforms, sbom) {
         Ok(model) => f(model).map(|()| ExitCode::SUCCESS),
         Err(error) => match error.downcast::<InvalidLayout>() {
             Ok(InvalidLayout(findings)) => {
@@ -802,6 +855,15 @@ fn with_model(
             Err(error) => Err(error),
         },
     }
+}
+
+/// The layout's model, with the inventory in `sbom` when one is given.
+fn model(catalog: &Path, platforms: &[PathBuf], sbom: Option<&Path>) -> Result<Export> {
+    let mut model = export(catalog, platforms)?;
+    if let Some(dir) = sbom {
+        inventory::attach(&mut model, dir)?;
+    }
+    Ok(model)
 }
 
 /// Prints the findings to `out`, one per line, then their count to stderr.

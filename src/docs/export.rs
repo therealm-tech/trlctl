@@ -398,6 +398,7 @@ impl Walk<'_> {
                 documentation,
                 dependencies: Vec::new(),
                 dependents: Vec::new(),
+                sbom: None,
             },
         })
     }

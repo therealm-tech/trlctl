@@ -154,6 +154,49 @@ pub struct Instance {
     pub dependencies: Vec<String>,
     /// The ids of the instances that depend on this one.
     pub dependents: Vec<String>,
+    /// What the instance runs, from the inventory `trlctl sbom` wrote; `null`
+    /// unless one is given.
+    pub sbom: Option<Inventory>,
+}
+
+/// The charts and images of one instance in its cluster's inventory.
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Inventory {
+    /// The chart of its source, if any, then those `sbom` declares, by name.
+    pub charts: Vec<InventoryChart>,
+    /// By name, then by reference.
+    pub images: Vec<InventoryImage>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryChart {
+    pub name: String,
+    pub version: String,
+    /// The chart repository or OCI registry (`oci://…`) it is pulled from, or
+    /// the Git repository of the repo catalogue that holds it.
+    pub url: String,
+    /// The `app.yaml` declaring it in `sbom`; `null` for the chart of the
+    /// source.
+    pub declared_in: Option<LevelFile>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryImage {
+    /// `<registry>/<repository>`, as the container runtime pulls it.
+    pub name: String,
+    pub tag: Option<String>,
+    /// `<algorithm>:<encoded>`, when the reference names one.
+    pub digest: Option<String>,
+    /// The workloads running it, as `<kind>/<name>`.
+    pub workloads: Vec<String>,
+    /// The `app.yaml` declaring it in `sbom`, if one does.
+    pub declared_in: Option<LevelFile>,
 }
 
 #[derive(Debug, Serialize)]

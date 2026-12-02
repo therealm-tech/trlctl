@@ -136,6 +136,9 @@ they test.
   [`src/docs/model.rs`](src/docs/model.rs). It reuses the level loading, the
   override of `config.rs`, which also records the file each value comes from,
   and the resolution of `dependencies.rs`.
+- **[`src/docs/inventory.rs`](src/docs/inventory.rs)** — `--sbom` of the
+  `docs` commands: it reads back the `<cluster>.cdx.json` documents of `sbom`
+  into the `sbom` of each instance of the model.
 - **[`src/docs/documentation.rs`](src/docs/documentation.rs)** — the
   documentation of one place (§11.1): its `README.md`, the Markdown documents
   under `docs/` with their content, and the other files of `docs/` a document
@@ -446,6 +449,12 @@ anywhere a pull request runs. The price is in [Limitations](#limitations).
 `render` reads what a source names wherever it lives, since the objects of an
 instance exist nowhere else before Argo CD renders them
 ([ADR 0001](docs/adr/0001-render-with-the-deploying-tools-and-fetch-sources.md)).
+The `docs` commands show what instances run by reading the inventory a
+`sbom` run wrote, never by rendering: the documentation still builds from
+the checkouts alone, and the network run happens once, where its
+credentials are. They refuse an inventory that does not hold the layout's
+instances exactly, since a page would then show what another state of the
+layout ran.
 
 **The deploying system's binaries, run as subprocesses.** `render` runs the
 `helm`, `kustomize` and `jsonnet` Argo CD runs, so its output is what they

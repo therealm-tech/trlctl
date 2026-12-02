@@ -51,6 +51,9 @@ The same layout inventoried twice gives the same bytes: the documents carry
 no timestamp and no serial number, so a pull request shows the images it
 changes with `diff`.
 
+[`trlctl docs render --sbom sbom`](/guides/docs-render/#the-sbom) shows the
+inventory on each instance's page.
+
 ## What a document holds
 
 The document of a cluster describes the cluster, its `metadata.component`,

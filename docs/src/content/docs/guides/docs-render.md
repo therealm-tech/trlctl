@@ -26,8 +26,9 @@ The presets write their pages around apps:
     file with more than 8 such keys folded; its plain manifests, those of its
     `manifests/` and the extra manifests of the app it deploys, as the
     objects they declare, by kind, with their name, file and level, or the
-    file that leaves the extra manifests out; the `README.md` of the levels
-    below the catalogue; its dependencies;
+    file that leaves the extra manifests out; its SBOM, with
+    [`--sbom`](#the-sbom); the `README.md` of the levels below the catalogue;
+    its dependencies;
   - for an app with several, a table of its instances, their version and the
     files set below the catalogue, then the catalogue level once, and its
     extra manifests with the instances that leave them out;
@@ -61,6 +62,28 @@ guide page of its own, `guide-2`, `guide-3` and so on. Two documentation files
 that would land on the same page, such as a `docs/upgrades.md` in two repo
 platforms, are an error rather than one overwriting the other. The [example layout](/example/) is
 the specification's worked example, rendered with the `starlight` preset.
+
+## The SBOM
+
+With `--sbom`, each instance's page also lists what it runs, from the
+inventory [`trlctl sbom`](/guides/sbom/) wrote:
+
+```sh
+trlctl sbom --out sbom
+trlctl docs render --out docs --sbom sbom
+```
+
+Its charts, the source's first, then its images, each with its version, the
+workloads running it, and the `app.yaml` that
+[declares it](/guides/sbom/#declare-what-it-cannot-see) when one does. An
+image given by digest shows the first 12 characters of it.
+
+`docs render` stays offline: it reads the `<cluster>.cdx.json` files, it does
+not render the layout again. An inventory that lacks a cluster or an
+instance of the layout, or holds an instance the layout no longer has, is an
+error rather than a page showing what another state of the layout ran:
+inventory the layout again after changing it. With `--watch`, a change to
+the inventory renders the pages again too.
 
 ## Presets
 

@@ -53,7 +53,10 @@ serve` runs it too.
 and fails on a broken internal link. Both run `npm run render`, that is
 `trlctl docs render --site .`: it renders with the `starlight` preset into
 `src/content/docs/layout/`, at the route `/layout/`, with the layout roots
-`trlctl-site.json` names.
+`trlctl-site.json` names. To show each instance's
+[SBOM](/guides/docs-render/#the-sbom), set `TRLCTL_DOCS_SBOM` to the
+directory of an inventory `trlctl sbom` wrote, for `npm run build` and
+`trlctl docs serve` alike.
 
 ## What it holds
 

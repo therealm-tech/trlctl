@@ -353,6 +353,57 @@
 	vertical-align: top;
 }
 
+/* An instance's charts and images, one rule per row, at fixed shares like
+   the manifests: a name, a repository or a file too long for its column
+   ends in an ellipsis, in full on hover; a name also on focus or tap. */
+.sl-markdown-content .tl-sbom {
+	display: table;
+	width: 100%;
+	table-layout: fixed;
+}
+
+.sl-markdown-content .tl-sbom td {
+	padding-inline-start: 1rem;
+	font-size: var(--sl-text-sm);
+	vertical-align: top;
+}
+
+.sl-markdown-content .tl-sbom th:nth-child(1) {
+	width: 34%;
+}
+
+.sl-markdown-content .tl-sbom th:nth-child(2) {
+	width: 16%;
+}
+
+.sl-markdown-content .tl-sbom th:nth-child(4) {
+	width: 26%;
+}
+
+.sl-markdown-content .tl-sbom td.tl-url,
+.sl-markdown-content .tl-sbom .tl-file,
+.sl-markdown-content .tl-sbom td.tl-name code {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sl-markdown-content .tl-sbom .tl-file {
+	display: block;
+	font-family: var(--__sl-font-mono);
+}
+
+.sl-markdown-content .tl-sbom td.tl-name code {
+	display: inline-block;
+	max-width: 100%;
+	vertical-align: top;
+}
+
+.sl-markdown-content .tl-sbom td.tl-name code:focus {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 /* App lists: what runs where, grouped by cluster. */
 .sl-markdown-content .tl-runs {
 	display: flex;

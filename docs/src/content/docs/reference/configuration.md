@@ -68,6 +68,12 @@ its flag or variable, `trlctl init` fails.
 | `TRLCTL_SBOM_OUT` | `--out` | yes | — | Directory to write `<cluster>.cdx.json` into; must be empty unless `--clean` is set, or with a cluster, must not hold its file |
 | `TRLCTL_SBOM_CLEAN` | `--clean` | no | `false` | Empty the output directory before writing into it; with a cluster, replace its file only |
 
+## `docs export`, `docs render` and `docs serve`
+
+| Variable | Flag | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `TRLCTL_DOCS_SBOM` | `--sbom` | no | — | Directory of the inventory `trlctl sbom` wrote, to show what each instance runs; it must hold every cluster and instance of the layout, and no other instance |
+
 ## `docs render`
 
 | Variable | Flag | Required | Default | Description |
