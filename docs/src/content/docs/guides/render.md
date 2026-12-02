@@ -95,3 +95,14 @@ which `--clean` empties, nor where the layout reads files.
 own, with `helm registry login`, Helm's repository configuration, Git's
 credential helpers or SSH agent, and Git's `url.<base>.insteadOf` to read a
 repository from a mirror.
+
+A chart repository listed by `helm repo add` is pulled through that entry,
+which carries its credentials and TLS settings: `trlctl` matches the app's
+`url` against `helm repo list`, trailing slash aside, and refreshes the entry's
+index with `helm repo update <name>` once per run before pulling from it. A
+repository with no entry is pulled anonymously. To render from a protected
+repository, register it once:
+
+```sh
+helm repo add private https://charts.example.com/helm --username me --password-stdin
+```

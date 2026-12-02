@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+use serde::Deserialize;
 use tracing::debug;
 
 /// What `helm template` assumes of the cluster, which it cannot ask.
@@ -16,6 +17,26 @@ pub struct Capabilities {
     pub kube_version: Option<String>,
     /// Added to `.Capabilities.APIVersions`.
     pub api_versions: Vec<String>,
+}
+
+/// Where `helm pull` finds a chart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChartSource {
+    /// A Helm chart repository by URL, which Helm reaches anonymously.
+    Url(String),
+    /// An entry of Helm's repository configuration by name, which Helm
+    /// reaches with the entry's credentials and TLS settings.
+    Entry(String),
+    /// An OCI registry and path, without a scheme.
+    Oci(String),
+}
+
+/// An entry of Helm's repository configuration, as `helm repo list` shows it:
+/// without its credentials.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct HelmRepository {
+    pub name: String,
+    pub url: String,
 }
 
 #[cfg_attr(test, mockall::automock)]
@@ -35,15 +56,31 @@ pub trait Tools {
         capabilities: &Capabilities,
     ) -> Result<String>;
 
-    /// Pulls `chart` at `version` from `repository`, a Helm chart repository
-    /// or an OCI registry without its scheme, and untars it into `destination`.
+    /// The entries of Helm's repository configuration.
+    ///
+    /// # Errors
+    ///
+    /// When `helm` cannot be run, fails or prints something else than a JSON
+    /// list of entries.
+    fn helm_repositories(&self) -> Result<Vec<HelmRepository>>;
+
+    /// Downloads the index of the entry `name` of Helm's repository
+    /// configuration into Helm's repository cache.
+    ///
+    /// # Errors
+    ///
+    /// When `helm` cannot be run or fails.
+    fn helm_repo_update(&self, name: &str) -> Result<()>;
+
+    /// Pulls `chart` at `version` from `source` and untars it into
+    /// `destination`.
     ///
     /// # Errors
     ///
     /// When `helm` cannot be run or fails.
     fn helm_pull(
         &self,
-        repository: &str,
+        source: &ChartSource,
         chart: &str,
         version: &str,
         destination: &Path,
@@ -121,30 +158,37 @@ impl Tools for Binaries {
         run("helm", &args, None)
     }
 
+    fn helm_repositories(&self) -> Result<Vec<HelmRepository>> {
+        let output = run(
+            "helm",
+            &[
+                "repo".into(),
+                "list".into(),
+                "--output".into(),
+                "json".into(),
+            ],
+            None,
+        )?;
+        serde_json::from_str(&output).context("`helm repo list` printed no list of repositories")
+    }
+
+    fn helm_repo_update(&self, name: &str) -> Result<()> {
+        run("helm", &["repo".into(), "update".into(), name.into()], None).map(drop)
+    }
+
     fn helm_pull(
         &self,
-        repository: &str,
+        source: &ChartSource,
         chart: &str,
         version: &str,
         destination: &Path,
     ) -> Result<()> {
-        let mut args: Vec<OsString> = vec!["pull".into()];
-        // The layout writes an OCI registry without a scheme (§8.2), Helm
-        // with `oci://`.
-        if repository.contains("://") {
-            args.extend([chart.into(), "--repo".into(), repository.into()]);
-        } else {
-            let reference = format!("oci://{}/{chart}", repository.trim_end_matches('/'));
-            args.push(reference.into());
-        }
-        args.extend([
-            "--version".into(),
-            version.into(),
-            "--untar".into(),
-            "--destination".into(),
-            destination.into(),
-        ]);
-        run("helm", &args, None).map(drop)
+        run(
+            "helm",
+            &pull_args(source, chart, version, destination),
+            None,
+        )
+        .map(drop)
     }
 
     fn helm_dependency_build(&self, chart: &Path) -> Result<()> {
@@ -237,6 +281,30 @@ impl Tools for Binaries {
     }
 }
 
+fn pull_args(
+    source: &ChartSource,
+    chart: &str,
+    version: &str,
+    destination: &Path,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["pull".into()];
+    match source {
+        ChartSource::Url(url) => args.extend([chart.into(), "--repo".into(), url.into()]),
+        ChartSource::Entry(name) => args.push(format!("{name}/{chart}").into()),
+        ChartSource::Oci(registry) => {
+            args.push(format!("oci://{}/{chart}", registry.trim_end_matches('/')).into());
+        }
+    }
+    args.extend([
+        "--version".into(),
+        version.into(),
+        "--untar".into(),
+        "--destination".into(),
+        destination.into(),
+    ]);
+    args
+}
+
 /// Runs `program` and returns its stdout; its stderr becomes the error when it
 /// fails. The arguments hold no credentials: URLs reach this point without
 /// them.
@@ -262,4 +330,51 @@ fn run(program: &str, args: &[OsString], env: Option<(&str, &Path)>) -> Result<S
         );
     }
     String::from_utf8(output.stdout).with_context(|| format!("`{line}` printed invalid UTF-8"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::Path;
+
+    use super::{ChartSource, pull_args};
+
+    fn pull(source: &ChartSource) -> Vec<OsString> {
+        pull_args(source, "argo-cd", "10.11.6", Path::new("/tmp/pulled"))
+    }
+
+    fn line(args: &[OsString]) -> String {
+        args.iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn pulls_from_a_repository_url() {
+        assert_eq!(
+            line(&pull(&ChartSource::Url(
+                "https://argoproj.github.io/argo-helm".to_owned()
+            ))),
+            "pull argo-cd --repo https://argoproj.github.io/argo-helm --version 10.11.6 --untar --destination /tmp/pulled"
+        );
+    }
+
+    #[test]
+    fn pulls_through_a_repository_entry() {
+        assert_eq!(
+            line(&pull(&ChartSource::Entry("argo".to_owned()))),
+            "pull argo/argo-cd --version 10.11.6 --untar --destination /tmp/pulled"
+        );
+    }
+
+    #[test]
+    fn pulls_from_an_oci_registry() {
+        assert_eq!(
+            line(&pull(&ChartSource::Oci(
+                "ghcr.io/argoproj/argo-helm/".to_owned()
+            ))),
+            "pull oci://ghcr.io/argoproj/argo-helm/argo-cd --version 10.11.6 --untar --destination /tmp/pulled"
+        );
+    }
 }
