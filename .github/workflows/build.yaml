@@ -73,15 +73,7 @@ jobs:
       - version
     strategy:
       matrix:
-        include:
-          - target: aarch64-apple-darwin
-            runner: macos-26
-          - target: x86_64-apple-darwin
-            runner: macos-26-intel
-          - target: x86_64-unknown-linux-musl
-            runner: ubuntu-24.04
-          - target: aarch64-unknown-linux-musl
-            runner: ubuntu-24.04-arm
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"target":"x86_64-unknown-linux-musl","runner":"ubuntu-24.04"}]' || '[{"target":"aarch64-apple-darwin","runner":"macos-26"},{"target":"x86_64-apple-darwin","runner":"macos-26-intel"},{"target":"x86_64-unknown-linux-musl","runner":"ubuntu-24.04"},{"target":"aarch64-unknown-linux-musl","runner":"ubuntu-24.04-arm"}]') }}
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.target }}
@@ -130,6 +122,7 @@ jobs:
 
   formula:
     name: homebrew formula
+    if: github.event_name != 'pull_request'
     needs:
       - version
       - binaries
