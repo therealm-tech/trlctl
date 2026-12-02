@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -57,14 +58,23 @@ impl Component {
     }
 }
 
-/// Sets the `sbom` of every instance of `model` from the documents in `dir`.
+/// Sets the `sbom` of every instance of `model` from the documents in `dir`:
+/// a cluster without one has none, since `trlctl sbom` inventories a cluster
+/// at a time.
 ///
 /// # Errors
 ///
-/// When the document of a cluster with instances is missing or unreadable,
-/// or when it and the model do not hold the same instances: an inventory of
-/// another state of the layout would show what that state ran.
+/// When a document is unreadable, or when it and the model do not hold the
+/// same instances of its cluster: an inventory of another state of the
+/// layout would show what that state ran.
 pub fn attach(model: &mut Export, dir: &Path) -> Result<()> {
+    if !dir.is_dir() {
+        bail!(
+            "{} is no directory: write the inventory with `trlctl sbom --out {}`",
+            dir.display(),
+            dir.display()
+        );
+    }
     let mut clusters: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for (id, instance) in &model.instances {
         clusters
@@ -73,15 +83,18 @@ pub fn attach(model: &mut Export, dir: &Path) -> Result<()> {
             .insert(id.as_str());
     }
     let mut inventories = BTreeMap::new();
+    let mut covered = Vec::new();
     for (cluster, ids) in clusters {
         let file = dir.join(format!("{cluster}.cdx.json"));
-        let text = fs::read_to_string(&file).with_context(|| {
-            format!(
-                "{}: write the inventory of this layout with `trlctl sbom --out {}`",
-                unreadable(&file),
-                dir.display()
-            )
-        })?;
+        let text = match fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                debug!(%cluster, file = %file.display(), "no inventory");
+                continue;
+            }
+            Err(error) => return Err(error).with_context(|| unreadable(&file)),
+        };
+        covered.push(cluster.to_owned());
         let bom: Bom = serde_json::from_str(&text).with_context(|| unreadable(&file))?;
         let mut components: BTreeMap<&str, &Component> = BTreeMap::new();
         for component in &bom.components {
@@ -113,6 +126,7 @@ pub fn attach(model: &mut Export, dir: &Path) -> Result<()> {
             instance.sbom = Some(inventory);
         }
     }
+    model.inventoried_clusters = Some(covered);
     Ok(())
 }
 

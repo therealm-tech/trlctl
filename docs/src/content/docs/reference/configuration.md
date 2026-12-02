@@ -72,7 +72,7 @@ its flag or variable, `trlctl init` fails.
 
 | Variable | Flag | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `TRLCTL_DOCS_SBOM` | `--sbom` | no | — | Directory of the inventory `trlctl sbom` wrote, to show what each instance runs; it must hold every cluster and instance of the layout, and no other instance |
+| `TRLCTL_DOCS_SBOM` | `--sbom` | no | — | Directory of the inventory `trlctl sbom` wrote, to show what each instance runs; a cluster's document must hold all its instances and no other, and a cluster without one shows no inventory |
 
 ## `docs render`
 

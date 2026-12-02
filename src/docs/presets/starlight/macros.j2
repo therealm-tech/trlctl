@@ -222,7 +222,7 @@
 
 {#- Everything about one instance: configuration, overrides, manifests, the
     READMEs below the catalogue's, dependencies. -#}
-{% macro body(id, instance, instances) -%}
+{% macro body(id, instance, instances, inventoried=none) -%}
 {% set all = levels(id) -%}
 ## Configuration
 
@@ -246,6 +246,11 @@
 ## SBOM
 
 {{ inventory(instance, all) }}
+{% elif inventoried is not none %}
+
+## SBOM
+
+<p class="tl-hint">No inventory of {{ esc(instance.cluster) }}: run <code>trlctl sbom {{ esc(instance.cluster) }}</code> to list what it runs.</p>
 {% endif %}
 {% for level in instance.documentation if level.level != "catalogue" and level.documentation.readme %}
 {% if loop.first %}

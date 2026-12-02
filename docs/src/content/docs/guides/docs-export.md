@@ -58,7 +58,8 @@ holds:
   instances it depends on and those depending on it, and its `sbom`: `null`,
   unless `--sbom` gives the directory of an inventory
   [`trlctl sbom`](/guides/sbom/) wrote, whose charts and images it then
-  holds, as [`docs render`](/guides/docs-render/#the-sbom) reads it;
+  holds, as [`docs render`](/guides/docs-render/#the-sbom) reads it, for
+  each cluster `inventoriedClusters` lists;
 - each app's extra manifests, with the kind and name of each object they
   declare, which every instance deploys unless its effective configuration
   sets `extraManifests` to `false`;

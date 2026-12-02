@@ -219,9 +219,10 @@ struct ExportArgs {
 struct InventoryArgs {
     /// Directory of the inventory `trlctl sbom` wrote, to show what each instance runs
     ///
-    /// Reads `<cluster>.cdx.json` for every cluster with instances. An
-    /// inventory missing a cluster or an instance, or holding an instance the
-    /// layout has not, is an error: it describes another state of the layout.
+    /// Reads `<cluster>.cdx.json` for every cluster with instances; a
+    /// cluster without one shows no inventory. A document missing an
+    /// instance of its cluster, or holding one the cluster has not, is an
+    /// error: it describes another state of the layout.
     #[arg(long, env = "TRLCTL_DOCS_SBOM")]
     sbom: Option<PathBuf>,
 }

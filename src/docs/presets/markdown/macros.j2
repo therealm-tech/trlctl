@@ -185,7 +185,7 @@ The inventory lists no chart and no image.
 
 {#- Everything about one instance: configuration, overrides, manifests, the
     READMEs below the catalogue's, dependencies. -#}
-{% macro body(id, instance, instances) -%}
+{% macro body(id, instance, instances, inventoried=none) -%}
 {% set all = levels(id) -%}
 ## Configuration
 
@@ -210,6 +210,11 @@ The extra manifests of the app are not deployed: {{ level.name }} {{ source(inst
 ## SBOM
 
 {{ inventory(instance, all) }}
+{% elif inventoried is not none %}
+
+## SBOM
+
+No inventory of {{ instance.cluster }}: run `trlctl sbom {{ instance.cluster }}` to list what it runs.
 {% endif %}
 {% for level in instance.documentation if level.level != "catalogue" and level.documentation.readme %}
 {% if loop.first %}

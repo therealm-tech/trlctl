@@ -186,6 +186,7 @@ impl Walk<'_> {
                 clusters,
             },
             dependency_graph: graph(&instances),
+            inventoried_clusters: None,
             instances,
         })
     }

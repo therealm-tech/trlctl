@@ -622,15 +622,66 @@ fn docs_render_shows_the_inventory_of_each_instance() {
 }
 
 #[test]
-fn docs_render_refuses_an_inventory_missing_a_cluster() {
+fn docs_render_shows_a_cluster_without_inventory_as_such() {
     let layout = inventoried();
-    fs::remove_file(layout.path("out/c1.cdx.json")).unwrap();
+    layout.write("layout/clusters/c2/cluster.yaml", CLUSTER);
+    layout.write("layout/clusters/c2/envs/dev/apps/web/default/app.yaml", "");
+
+    let output = layout.docs(&["export"], "out").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let model: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(model["inventoriedClusters"], json!(["c1"]));
+    assert_eq!(
+        model["instances"]["c2/dev/web/default"]["sbom"],
+        Value::Null
+    );
+
     layout
         .docs(&["render", "--out", "md"], "out")
         .assert()
+        .success();
+    let c1 = layout.read("md/clusters/c1/envs/dev/apps/web/default/index.md");
+    assert!(c1.contains("| `ghcr.io/org/web` | `1.0` |"), "{c1}");
+    let c2 = layout.read("md/clusters/c2/envs/dev/apps/web/default/index.md");
+    assert!(
+        c2.contains("No inventory of c2: run `trlctl sbom c2` to list what it runs."),
+        "{c2}"
+    );
+}
+
+#[test]
+fn docs_render_shows_no_sbom_section_without_sbom() {
+    let layout = Layout::new();
+    layout.app("web", "app:\n  path: apps/web/manifests\n", WEB);
+    trlctl()
+        .current_dir(layout.dir.path())
+        .args([
+            "docs",
+            "render",
+            "--catalog",
+            "layout",
+            "--platform",
+            "layout",
+            "--out",
+            "md",
+        ])
+        .assert()
+        .success();
+    assert!(
+        !layout
+            .read("md/catalog/apps/web/index.md")
+            .contains("## SBOM")
+    );
+}
+
+#[test]
+fn docs_render_refuses_an_inventory_directory_that_does_not_exist() {
+    let layout = inventoried();
+    layout
+        .docs(&["render", "--out", "md"], "missing")
+        .assert()
         .code(2)
-        .stderr(contains("c1.cdx.json"))
-        .stderr(contains("trlctl sbom --out out"));
+        .stderr(contains("missing is no directory"));
 }
 
 #[test]

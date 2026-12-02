@@ -452,9 +452,11 @@ instance exist nowhere else before Argo CD renders them
 The `docs` commands show what instances run by reading the inventory a
 `sbom` run wrote, never by rendering: the documentation still builds from
 the checkouts alone, and the network run happens once, where its
-credentials are. They refuse an inventory that does not hold the layout's
-instances exactly, since a page would then show what another state of the
-layout ran.
+credentials are. A cluster may have no inventory, since `sbom` runs a
+cluster at a time where each cluster's credentials are, and its pages say so;
+but they refuse a cluster's document that does not hold its instances
+exactly, since a page would then show what another state of the layout
+ran.
 
 **The deploying system's binaries, run as subprocesses.** `render` runs the
 `helm`, `kustomize` and `jsonnet` Argo CD runs, so its output is what they

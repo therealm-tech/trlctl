@@ -26,6 +26,9 @@ pub struct Export {
     /// Every instance, keyed by its id `<cluster>/<env>/<app>/<instance>`.
     pub instances: BTreeMap<String, Instance>,
     pub dependency_graph: DependencyGraph,
+    /// The clusters whose inventory `--sbom` gives, which hold the `sbom` of
+    /// each of their instances; `null` without `--sbom`.
+    pub inventoried_clusters: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -155,7 +158,7 @@ pub struct Instance {
     /// The ids of the instances that depend on this one.
     pub dependents: Vec<String>,
     /// What the instance runs, from the inventory `trlctl sbom` wrote; `null`
-    /// unless one is given.
+    /// unless the inventory holds its cluster.
     pub sbom: Option<Inventory>,
 }
 

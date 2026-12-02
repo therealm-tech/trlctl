@@ -79,11 +79,13 @@ workloads running it, and the `app.yaml` that
 image given by digest shows the first 12 characters of it.
 
 `docs render` stays offline: it reads the `<cluster>.cdx.json` files, it does
-not render the layout again. An inventory that lacks a cluster or an
-instance of the layout, or holds an instance the layout no longer has, is an
-error rather than a page showing what another state of the layout ran:
-inventory the layout again after changing it. With `--watch`, a change to
-the inventory renders the pages again too.
+not render the layout again. A cluster may be missing, as when each is
+[inventoried by a job of its own](/guides/sbom/#run-it): the pages of its
+instances say that it has no inventory. A cluster's document must hold all
+its instances and no other, though: one that lacks an instance, or holds
+one the cluster no longer has, is an error rather than a page showing what
+another state of the layout ran, so inventory a cluster again after changing
+it. With `--watch`, a change to the inventory renders the pages again too.
 
 ## Presets
 

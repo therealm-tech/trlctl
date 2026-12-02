@@ -17,6 +17,16 @@
         "$ref": "#/$defs/Instance"
       }
     },
+    "inventoriedClusters": {
+      "description": "The clusters whose inventory `--sbom` gives, which hold the `sbom` of\neach of their instances; `null` without `--sbom`.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
     "platform": {
       "$ref": "#/$defs/Platform"
     },
@@ -373,7 +383,7 @@
           }
         },
         "sbom": {
-          "description": "What the instance runs, from the inventory `trlctl sbom` wrote; `null`\nunless one is given.",
+          "description": "What the instance runs, from the inventory `trlctl sbom` wrote; `null`\nunless the inventory holds its cluster.",
           "anyOf": [
             {
               "$ref": "#/$defs/Inventory"
