@@ -1493,3 +1493,27 @@ fn warns_about_an_sbom_it_does_not_read() {
          found the number 0.19: quote it",
     );
 }
+
+#[test]
+fn warns_about_an_sbom_entry_below_the_level_that_sets_the_source() {
+    let example = Example::new();
+    let file = "clusters/prod-eu-1/envs/prod/apps/katib/default/app.yaml";
+    example.write(
+        file,
+        "app:\n  path: apps/katib/manifests\n  sbom:\n    images:\n      ghcr.io/kubeflow/katib/suggestion-optuna: v0.18.0\n",
+    );
+    example.assert_warning(
+        file,
+        Some("§8.6"),
+        "`path` is set by `clusters/prod-eu-1/envs/prod/apps/katib/default/app.yaml`, \
+         `sbom.images.ghcr.io/kubeflow/katib/suggestion-hyperopt` by the less specific \
+         `apps/katib/app.yaml`",
+    );
+    let findings = example.findings();
+    assert!(
+        !findings.iter().any(|f| f
+            .message
+            .contains("`sbom.images.ghcr.io/kubeflow/katib/suggestion-optuna`")),
+        "{findings:#?}"
+    );
+}

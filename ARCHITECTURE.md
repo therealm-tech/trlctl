@@ -435,7 +435,10 @@ the path inside the repository is the same in every clone.
 repository: a part of `sbom` that does not take its form is not read, as an
 unknown key of `app` is not. `validate` names each such part, since what it
 declares would silently be missing from the inventory, but it fails no
-layout over it.
+layout over it. For the same reason it warns about an entry set at a less
+specific level than `chart`, `url`, `path` or `revision`: the versions an
+operator runs usually follow its source's, and a level that changes one
+without the other is the likeliest way for an inventory to lie.
 
 **Offline, but for `render`.** `validate` and the `docs` commands read nothing
 but the two checkouts, so they are deterministic, need no credentials and run

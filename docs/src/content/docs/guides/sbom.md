@@ -119,7 +119,10 @@ instance deploys.
 
 A part of `sbom` that does not take this form is not read, which
 [`trlctl validate`](/guides/validate/) reports as a warning: a version YAML
-reads as a number, `1.10`, is the usual one, and is quoted.
+reads as a number, `1.10`, is the usual one, and is quoted. It also warns
+about an entry set at a less specific level than the source: a cluster that
+pins another chart version, or another `path`, while the images it declares
+still come from the catalogue, may list versions it does not run.
 
 ## What it does not see
 
