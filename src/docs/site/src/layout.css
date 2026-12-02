@@ -118,10 +118,12 @@
 	width: 100%;
 }
 
+/* Levels and files stay on one line: the table scrolls instead. */
 .sl-markdown-content .tl-matrix th,
 .sl-markdown-content .tl-matrix td {
 	font-family: var(--__sl-font-mono);
 	font-size: var(--sl-text-sm);
+	white-space: nowrap;
 }
 
 /* A level's chip starts where its column's files do: the arrow before it
@@ -130,10 +132,6 @@
 	position: relative;
 	font-family: inherit;
 	vertical-align: top;
-}
-
-.sl-markdown-content .tl-matrix thead .tl-chip {
-	white-space: normal;
 }
 
 .sl-markdown-content .tl-chain {
