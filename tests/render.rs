@@ -181,9 +181,9 @@ fn shows_the_extra_manifests_in_starlight() {
     let prod = site.read(WHOAMI_PROD);
     assert!(
         prod.contains(
-            "<tr class=\"tl-first\"><td class=\"tl-kind\" rowspan=\"3\" title=\"NetworkPolicy\">NetworkPolicy</td>\
-             <td class=\"tl-name\"><code title=\"allow-http\" tabindex=\"0\">allow-http</code></td><td><span class=\"tl-side\">\
-             <span class=\"tl-file\" title=\"allow-http.yaml\"><span>allow-http.yaml</span></span>\
+            "<tr class=\"tl-first\"><td class=\"tl-kind\" rowspan=\"3\">NetworkPolicy</td>\
+             <td class=\"tl-name\"><code>allow-http</code></td><td><span class=\"tl-side\">\
+             <span class=\"tl-file\"><span>allow-http.yaml</span></span>\
              <span class=\"tl-chip tl-lv-catalogue\" title=\"apps/whoami/\">catalogue</span></span></td></tr>"
         ),
         "{prod}"

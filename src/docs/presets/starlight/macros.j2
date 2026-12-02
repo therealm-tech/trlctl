@@ -165,16 +165,16 @@
 {% macro manifests(cluster, groups, chips=true) -%}
 {% set ns = namespace(rows=[]) -%}
 {% for objects, level in groups %}{% for object in objects %}{% set ns.rows = ns.rows + [{"kind": object.kind, "name": object.name, "file": object.file, "level": level}] %}{% endfor %}{% endfor -%}
-<table class="tl-manifests">
+<div class="tl-scroll"><table class="tl-manifests">
 <thead><tr><th>Kind</th><th>Name</th><th>File</th></tr></thead>
 <tbody>
 {% for group in ns.rows | sort(attribute="kind") | groupby("kind") %}
 {% for row in group.list %}
-<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.list | length }}" title="{{ esc(group.grouper) }}">{{ esc(group.grouper) }}</td>{% endif %}<td class="tl-name"><code title="{{ esc(row.name) }}" tabindex="0">{{ esc(row.name) }}</code></td><td>{% if chips %}<span class="tl-side">{% endif %}<span class="tl-file" title="{{ esc(basename(row.file)) }}">{{ source(cluster, row.level.role, row.file, basename(row.file)) }}</span>{% if chips %}{{ chip(row.level.level, row.level.name, row.level.dir) }}</span>{% endif %}</td></tr>
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.list | length }}">{{ esc(group.grouper) }}</td>{% endif %}<td class="tl-name"><code>{{ esc(row.name) }}</code></td><td>{% if chips %}<span class="tl-side">{% endif %}<span class="tl-file">{{ source(cluster, row.level.role, row.file, basename(row.file)) }}</span>{% if chips %}{{ chip(row.level.level, row.level.name, row.level.dir) }}</span>{% endif %}</td></tr>
 {% endfor %}
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 {%- endmacro %}
 
 {#- A digest as `<algorithm>:` and the first 12 characters of its value. -#}
@@ -201,27 +201,27 @@
     charts, then its images. -#}
 {% macro inventory(instance, all) -%}
 {% if instance.sbom.charts %}
-<table class="tl-sbom">
+<div class="tl-scroll"><table class="tl-sbom">
 <thead><tr><th>Chart</th><th>Version</th><th>Repository</th><th>Declared in</th></tr></thead>
 <tbody>
 {% for chart in instance.sbom.charts %}
-<tr><td class="tl-name"><code title="{{ esc(chart.name) }}" tabindex="0">{{ esc(chart.name) }}</code></td><td><code>{{ esc(chart.version) }}</code></td><td class="tl-url" title="{{ esc(chart.url) }}">{{ esc(chart.url) }}</td><td>{{ declared_in(instance, all, chart.declaredIn) }}</td></tr>
+<tr><td class="tl-name"><code>{{ esc(chart.name) }}</code></td><td><code>{{ esc(chart.version) }}</code></td><td class="tl-url">{{ esc(chart.url) }}</td><td>{{ declared_in(instance, all, chart.declaredIn) }}</td></tr>
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 {% endif %}
 {% if instance.sbom.images %}
 {% if instance.sbom.charts %}
 
 {% endif %}
-<table class="tl-sbom">
+<div class="tl-scroll"><table class="tl-sbom">
 <thead><tr><th>Image</th><th>Version</th><th>Run by</th><th>Declared in</th></tr></thead>
 <tbody>
 {% for image in instance.sbom.images %}
-<tr><td class="tl-name"><code title="{{ esc(image.name) }}" tabindex="0">{{ esc(image.name) }}</code></td><td>{{ image_version(image) }}</td><td>{% if image.workloads %}<span class="tl-lines">{% for workload in image.workloads %}<span>{{ esc(workload) }}</span>{% endfor %}</span>{% else %}<span class="tl-muted">—</span>{% endif %}</td><td>{{ declared_in(instance, all, image.declaredIn) }}</td></tr>
+<tr><td class="tl-name"><code>{{ esc(image.name) }}</code></td><td>{{ image_version(image) }}</td><td>{% if image.workloads %}<span class="tl-lines">{% for workload in image.workloads %}<span>{{ esc(workload) }}</span>{% endfor %}</span>{% else %}<span class="tl-muted">—</span>{% endif %}</td><td>{{ declared_in(instance, all, image.declaredIn) }}</td></tr>
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 {% endif %}
 {% if not instance.sbom.charts and not instance.sbom.images %}
 <p class="tl-hint">The inventory lists no chart and no image.</p>

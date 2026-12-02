@@ -13,31 +13,31 @@ Everything {{ cluster.name }} runs, from the inventory `trlctl sbom` wrote: {% s
 
 ## Charts
 
-<table class="tl-sbom tl-sbom-cluster tl-sbom-charts">
+<div class="tl-scroll"><table class="tl-sbom tl-sbom-cluster tl-sbom-charts">
 <thead><tr><th>Chart</th><th>Version</th><th>Repository</th><th>App</th><th>Env</th><th>Instance</th></tr></thead>
 <tbody>
 {% for chart in inventory.charts %}
 {% set rows = chart.instances | length %}
 {% for id in chart.instances %}
-<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-name" rowspan="{{ rows }}"><code title="{{ m.esc(chart.name) }}" tabindex="0">{{ m.esc(chart.name) }}</code></td><td rowspan="{{ rows }}"><code>{{ m.esc(chart.version) }}</code></td><td class="tl-url" rowspan="{{ rows }}" title="{{ m.esc(chart.url) }}">{{ m.esc(chart.url) }}</td>{% endif %}{{ m.instance_cells(id, model.instances) }}</tr>
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-name" rowspan="{{ rows }}"><code>{{ m.esc(chart.name) }}</code></td><td rowspan="{{ rows }}"><code>{{ m.esc(chart.version) }}</code></td><td class="tl-url" rowspan="{{ rows }}">{{ m.esc(chart.url) }}</td>{% endif %}{{ m.instance_cells(id, model.instances) }}</tr>
 {% endfor %}
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 {% endif %}
 {% if inventory.images %}
 
 ## Images
 
-<table class="tl-sbom tl-sbom-cluster">
+<div class="tl-scroll"><table class="tl-sbom tl-sbom-cluster">
 <thead><tr><th>Image</th><th>Version</th><th>App</th><th>Env</th><th>Instance</th></tr></thead>
 <tbody>
 {% for image in inventory.images %}
 {% set rows = image.instances | length %}
 {% for id in image.instances %}
-<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-name" rowspan="{{ rows }}"><code title="{{ m.esc(image.name) }}" tabindex="0">{{ m.esc(image.name) }}</code></td><td rowspan="{{ rows }}">{{ m.image_version(image) }}</td>{% endif %}{{ m.instance_cells(id, model.instances) }}</tr>
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-name" rowspan="{{ rows }}"><code>{{ m.esc(image.name) }}</code></td><td rowspan="{{ rows }}">{{ m.image_version(image) }}</td>{% endif %}{{ m.instance_cells(id, model.instances) }}</tr>
 {% endfor %}
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 {% endif %}

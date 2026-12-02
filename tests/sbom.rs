@@ -617,8 +617,11 @@ fn docs_render_shows_the_inventory_of_each_instance() {
         .assert()
         .success();
     let page = layout.read("site/catalog/apps/web/index.md");
-    assert!(page.contains("<table class=\"tl-sbom\">"), "{page}");
-    assert!(page.contains("title=\"ghcr.io/org/worker\""), "{page}");
+    assert!(
+        page.contains("<div class=\"tl-scroll\"><table class=\"tl-sbom\">"),
+        "{page}"
+    );
+    assert!(page.contains("<code>ghcr.io/org/worker</code>"), "{page}");
 }
 
 #[test]

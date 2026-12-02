@@ -22,7 +22,7 @@ sidebar:
 {% elif ids %}
 ## Deployments
 
-<table>
+<div class="tl-scroll"><table>
 <thead><tr><th>Instance</th><th>Version</th><th>Set below the catalogue</th></tr></thead>
 <tbody>
 {% for id in ids %}
@@ -30,7 +30,7 @@ sidebar:
 <tr><td><a href="{{ link("instance", id) }}">{{ m.where(instance) }}</a></td><td class="tl-nowrap">{{ m.version(instance) }}</td><td>{{ m.below(id, instance) }}</td></tr>
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 
 ## Catalogue
 
