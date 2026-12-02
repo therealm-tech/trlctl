@@ -371,7 +371,10 @@ a component of its cluster's document, holding:
 
 The `dependencies` of the document are the instances' resolved
 `dependencies` of `docs export` (§8.5). `write` writes each document to
-`<cluster>.cdx.json`.
+`<cluster>.cdx.json`. Given a cluster, `sbom` keeps only its instances in the
+model before rendering, and checks and writes only its file, leaving the
+rest of the directory: the credentials a cluster's sources need may exist
+only in the job that inventories it.
 
 ## Design decisions
 

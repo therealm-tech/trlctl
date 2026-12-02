@@ -56,24 +56,51 @@ pub fn documents(
     Ok(boms)
 }
 
-/// Writes each document to `<out>/<cluster>.cdx.json` and returns the files
-/// written, relative to `out`.
+/// The output file of the document of `cluster`.
+#[must_use]
+pub fn file(cluster: &str) -> String {
+    format!("{cluster}.cdx.json")
+}
+
+/// Refuses `out` before the layout is rendered: the whole directory, or
+/// only the file of `cluster` when one is given, beside the others.
 ///
 /// # Errors
 ///
-/// As [`output::check`] refuses `out`, and when a file cannot be written.
+/// As [`output::check`] or [`output::check_file`] refuse it.
+pub fn check(
+    out: &Path,
+    cluster: Option<&str>,
+    clean: bool,
+    catalog: &Path,
+    platform: &Path,
+) -> Result<()> {
+    let roots = [catalog, platform];
+    match cluster {
+        Some(cluster) => output::check_file(out, &roots, &file(cluster), clean),
+        None => output::check(out, &roots, clean),
+    }
+}
+
+/// Writes each document to `<out>/<cluster>.cdx.json` and returns the files
+/// written, relative to `out`. With `cluster`, the other files of `out` stay.
+///
+/// # Errors
+///
+/// As [`check`] refuses `out`, and when a file cannot be written.
 pub fn write(
     documents: &BTreeMap<String, Bom>,
     out: &Path,
+    cluster: Option<&str>,
     clean: bool,
     catalog: &Path,
     platform: &Path,
 ) -> Result<Vec<PathBuf>> {
-    output::check(out, &[catalog, platform], clean)?;
-    output::prepare(out, clean)?;
+    check(out, cluster, clean, catalog, platform)?;
+    output::prepare(out, clean && cluster.is_none())?;
     let mut written = Vec::new();
     for (cluster, bom) in documents {
-        let file = format!("{cluster}.cdx.json");
+        let file = file(cluster);
         output::write(out, &file, &(serde_json::to_string_pretty(bom)? + "\n"))?;
         written.push(PathBuf::from(file));
     }

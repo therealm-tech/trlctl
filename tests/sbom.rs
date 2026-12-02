@@ -341,3 +341,81 @@ fn inventories_the_worked_example() {
         json!(["nonprod-1/dev/team-quotas/default"])
     );
 }
+
+/// `db` on `c1`, and `web` on `c1` and on a second cluster `c2`.
+fn two_clusters() -> Layout {
+    let layout = Layout::new();
+    layout.write("layout/clusters/c2/cluster.yaml", CLUSTER);
+    layout.app("db", "app:\n  path: apps/db/manifests\n", DB);
+    layout.app("web", "app:\n  path: apps/web/manifests\n", WEB);
+    layout.write("layout/clusters/c2/envs/dev/apps/web/default/app.yaml", "");
+    layout
+}
+
+#[test]
+fn inventories_one_cluster_beside_the_others() {
+    let layout = two_clusters();
+    layout
+        .sbom("out")
+        .arg("c1")
+        .assert()
+        .success()
+        .stdout("out/c1.cdx.json\n");
+    layout
+        .sbom("out")
+        .arg("c2")
+        .assert()
+        .success()
+        .stdout("out/c2.cdx.json\n");
+
+    let c2 = layout.document("out/c2.cdx.json");
+    let instances: Vec<&Value> = c2["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|instance| &instance["bom-ref"])
+        .collect();
+    assert_eq!(instances, [&json!("c2/dev/web/default")]);
+
+    layout.sbom("all").assert().success();
+    assert_eq!(
+        layout.read("out/c1.cdx.json"),
+        layout.read("all/c1.cdx.json")
+    );
+    assert_eq!(
+        layout.read("out/c2.cdx.json"),
+        layout.read("all/c2.cdx.json")
+    );
+}
+
+#[test]
+fn replaces_the_file_of_one_cluster_only_with_clean() {
+    let layout = two_clusters();
+    layout.sbom("out").assert().success();
+    layout.write("out/notes.txt", "kept");
+    layout
+        .sbom("out")
+        .arg("c1")
+        .assert()
+        .code(2)
+        .stderr(contains("c1.cdx.json exists: pass --clean to replace it"));
+    layout
+        .sbom("out")
+        .args(["c1", "--clean"])
+        .assert()
+        .success();
+    assert!(layout.path("out/c2.cdx.json").exists());
+    assert_eq!(layout.read("out/notes.txt"), "kept");
+}
+
+#[test]
+fn refuses_a_cluster_the_layout_has_not() {
+    let layout = two_clusters();
+    layout
+        .sbom("out")
+        .arg("c3")
+        .assert()
+        .code(2)
+        .stderr(contains("c3 is no cluster of the layout"));
+    assert!(!layout.path("out").exists());
+}
