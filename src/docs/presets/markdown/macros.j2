@@ -153,11 +153,6 @@ Keys set at more than one level: the value that wins, then the ones it overrides
 {#- An inventoried image's tag and short digest. -#}
 {% macro image_version(image) %}{% if image.tag %}`{{ cell(image.tag) }}`{% endif %}{% if image.tag and image.digest %} {% endif %}{% if image.digest %}`{{ short_digest(image.digest) }}`{% endif %}{% endmacro %}
 
-{#- Links to the instances `ids` of one cluster: app, name unless `default`, env. -#}
-{% macro instance_links(ids, instances) -%}
-{% for id in ids %}{% set i = instances[id] %}[{{ i.app }}{% if i.instance != "default" %} · {{ i.instance }}{% endif %} ({{ i.env }})]({{ link("instance", id) }}){% if not loop.last %}, {% endif %}{% endfor %}
-{%- endmacro %}
-
 {#- The level file declaring an inventoried chart or image, or `—`. -#}
 {% macro declared_in(instance, all, file) -%}
 {% if file %}{% set level = all | selectattr("level", "eq", file.level) | first %}{{ source(instance.cluster, level.role, file.path, basename(file.path)) }} ({{ level.name }}){% else %}—{% endif %}

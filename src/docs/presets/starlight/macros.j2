@@ -185,10 +185,10 @@
 <span class="tl-lines">{% if image.tag %}<code>{{ esc(image.tag) }}</code>{% endif %}{% if image.digest %}<code title="{{ esc(image.digest) }}">{{ esc(short_digest(image.digest)) }}</code>{% endif %}</span>
 {%- endmacro %}
 
-{#- Links to the instances `ids` of one cluster, one per line: app, name
-    unless `default`, env. -#}
-{% macro instance_links(ids, instances) -%}
-<span class="tl-lines">{% for id in ids %}{% set i = instances[id] %}<a href="{{ link("instance", id) }}">{{ esc(i.app) }}{% if i.instance != "default" %} · {{ esc(i.instance) }}{% endif %} <span class="tl-muted">{{ esc(i.env) }}</span></a>{% endfor %}</span>
+{#- The app, env and instance cells of the instance `id`, linking its app and
+    its page. -#}
+{% macro instance_cells(id, instances) -%}
+{% set i = instances[id] %}<td><a href="{{ link("app", i.app) }}">{{ esc(i.app) }}</a></td><td>{{ esc(i.env) }}</td><td><a href="{{ link("instance", id) }}">{{ esc(i.instance) }}</a></td>
 {%- endmacro %}
 
 {#- The level file declaring an inventoried chart or image, with its level's

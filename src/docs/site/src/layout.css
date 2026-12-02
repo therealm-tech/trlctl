@@ -404,6 +404,52 @@
 	overflow-wrap: anywhere;
 }
 
+/* A cluster's charts and images: one row per instance running each, the
+   chart or image spanning its rows, which only the first one rules off. */
+.sl-markdown-content .tl-sbom-cluster td {
+	border-bottom: 0;
+}
+
+.sl-markdown-content .tl-sbom-cluster tr.tl-first td {
+	border-top: 1px solid var(--sl-color-gray-5);
+}
+
+.sl-markdown-content .tl-sbom-cluster th:nth-child(1) {
+	width: 34%;
+}
+
+.sl-markdown-content .tl-sbom-cluster th:nth-child(2) {
+	width: 16%;
+}
+
+.sl-markdown-content .tl-sbom-cluster th:nth-child(3) {
+	width: 20%;
+}
+
+.sl-markdown-content .tl-sbom-cluster th:nth-child(4) {
+	width: 12%;
+}
+
+.sl-markdown-content .tl-sbom-charts th:nth-child(1) {
+	width: 16%;
+}
+
+.sl-markdown-content .tl-sbom-charts th:nth-child(2) {
+	width: 12%;
+}
+
+.sl-markdown-content .tl-sbom-charts th:nth-child(3) {
+	width: 30%;
+}
+
+.sl-markdown-content .tl-sbom-charts th:nth-child(4) {
+	width: 16%;
+}
+
+.sl-markdown-content .tl-sbom-charts th:nth-child(5) {
+	width: 10%;
+}
+
 /* App lists: what runs where, grouped by cluster. */
 .sl-markdown-content .tl-runs {
 	display: flex;

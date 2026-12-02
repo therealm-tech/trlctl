@@ -679,11 +679,11 @@ fn docs_render_writes_the_sbom_page_of_each_inventoried_cluster() {
     let page = layout.read("md/clusters/c1/sbom/index.md");
     assert!(page.contains("1 chart and 5 images"), "{page}");
     assert!(
-        page.contains("| `addon` | `1.0.0` | oci://ghcr.io/org/charts | [web (dev)](../../../catalog/apps/web/index.md) |"),
+        page.contains("| `addon` | `1.0.0` | oci://ghcr.io/org/charts | [web](../../../catalog/apps/web/index.md) | dev | [default](../../../catalog/apps/web/index.md) |"),
         "{page}"
     );
     assert!(
-        page.contains("| `docker.io/library/postgres` | `17` | [db (dev)](../../../catalog/apps/db/index.md) |"),
+        page.contains("| `docker.io/library/postgres` | `17` | [db](../../../catalog/apps/db/index.md) | dev | [default](../../../catalog/apps/db/index.md) |"),
         "{page}"
     );
     let cluster = layout.read("md/clusters/c1/index.md");
@@ -698,7 +698,14 @@ fn docs_render_writes_the_sbom_page_of_each_inventoried_cluster() {
         .success();
     let page = layout.read("site/clusters/c1/sbom/index.md");
     assert!(page.starts_with("---\ntitle: \"SBOM of c1\""), "{page}");
-    assert!(page.contains("<table class=\"tl-sbom\">"), "{page}");
+    assert!(
+        page.contains("<th>Image</th><th>Version</th><th>App</th><th>Env</th><th>Instance</th>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<td><a href=\"../../../catalog/apps/db/\">db</a></td><td>dev</td><td><a href=\"../../../catalog/apps/db/\">default</a></td>"),
+        "{page}"
+    );
 }
 
 #[test]
