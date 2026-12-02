@@ -15,7 +15,7 @@ concurrency:
 jobs:
   version:
     name: check the version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -54,7 +54,7 @@ jobs:
       - build
     # A pre-release tag gets no release page, and so no Homebrew formula.
     if: ${{ !contains(github.ref_name, '-') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       id-token: write
@@ -120,7 +120,7 @@ jobs:
     name: Homebrew formula
     needs:
       - github-release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release
     permissions: {}
     steps:
@@ -171,7 +171,7 @@ jobs:
     name: crates.io
     needs:
       - build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release
     permissions:
       contents: read
@@ -214,7 +214,7 @@ jobs:
     name: documentation site
     needs:
       - github-release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       actions: write
     steps:

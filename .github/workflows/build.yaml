@@ -41,7 +41,7 @@ concurrency:
 jobs:
   version:
     name: read the version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -133,7 +133,7 @@ jobs:
     needs:
       - version
       - binaries
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
