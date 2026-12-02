@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use predicates::str::contains;
 use tempfile::TempDir;
@@ -453,4 +455,138 @@ fn renders_a_git_source_through_the_cache() {
         .stderr(contains(
             "c1/dev/g/default: cannot render the source: `git --git-dir",
         ));
+}
+
+/// Helm with a configuration and a cache of its own, under the layout's
+/// `helm/`.
+fn hermetic_helm(layout: &Layout) -> Vec<(&'static str, PathBuf)> {
+    let helm = layout.path("helm");
+    vec![
+        ("HELM_CONFIG_HOME", helm.join("config")),
+        ("HELM_CACHE_HOME", helm.join("cache")),
+        ("HELM_DATA_HOME", helm.join("data")),
+        ("HELM_REPOSITORY_CONFIG", helm.join("repositories.yaml")),
+        ("HELM_REPOSITORY_CACHE", helm.join("repository")),
+        ("HELM_REGISTRY_CONFIG", helm.join("registry.json")),
+    ]
+}
+
+fn helm(layout: &Layout, args: &[&str], stdin: &str) {
+    let mut child = Command::new("helm")
+        .current_dir(layout.dir.path())
+        .envs(hermetic_helm(layout))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "helm {args:?}: {output:?}");
+}
+
+/// A Helm chart repository serving the files of `dir` only to the basic
+/// credentials `u:p`; returns its URL.
+fn protected_repository(dir: PathBuf) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/charts", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().map_while(Result::ok) {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let mut authorized = false;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap() == 0 || header == "\r\n" {
+                    break;
+                }
+                if let Some((name, value)) = header.split_once(':') {
+                    // `u:p` in base64.
+                    authorized |=
+                        name.eq_ignore_ascii_case("authorization") && value.trim() == "Basic dTpw";
+                }
+            }
+            let file = request
+                .split(' ')
+                .nth(1)
+                .and_then(|path| path.strip_prefix("/charts/"))
+                .filter(|name| !name.contains('/'))
+                .and_then(|name| fs::read(dir.join(name)).ok());
+            let (status, body) = match (authorized, file) {
+                (false, _) => ("401 Unauthorized", Vec::new()),
+                (true, Some(body)) => ("200 OK", body),
+                (true, None) => ("404 Not Found", Vec::new()),
+            };
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nWWW-Authenticate: Basic realm=\"charts\"\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    url
+}
+
+#[test]
+fn pulls_a_protected_chart_with_the_credentials_of_helms_repository_entry() {
+    let layout = Layout::new();
+    layout.write(
+        "chart/private/Chart.yaml",
+        "apiVersion: v2\nname: private\nversion: 0.1.0\n",
+    );
+    layout.write(
+        "chart/private/templates/cm.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: private\n",
+    );
+    helm(
+        &layout,
+        &["package", "chart/private", "--destination", "repo"],
+        "",
+    );
+    let url = protected_repository(layout.path("repo"));
+    helm(&layout, &["repo", "index", "repo", "--url", &url], "");
+    layout.app(
+        "p",
+        &format!("app:\n  url: {url}\n  chart: private\n  revision: 0.1.0\n"),
+    );
+
+    // Without an entry, Helm asks anonymously.
+    layout
+        .render("anonymous")
+        .envs(hermetic_helm(&layout))
+        .assert()
+        .code(2)
+        .stderr(contains("401"));
+
+    // The entry's URL has a trailing slash the app's does not.
+    helm(
+        &layout,
+        &[
+            "repo",
+            "add",
+            "private",
+            &format!("{url}/"),
+            "--username",
+            "u",
+            "--password-stdin",
+        ],
+        "p\n",
+    );
+    layout
+        .render("out")
+        .envs(hermetic_helm(&layout))
+        .assert()
+        .success();
+    assert_eq!(
+        layout.rendered("out"),
+        ["c1/dev/p/default/ConfigMap_private.yaml"]
+    );
 }

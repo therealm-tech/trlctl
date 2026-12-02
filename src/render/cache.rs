@@ -2,6 +2,8 @@
 //! version is pulled once, a Git revision is fetched on every run unless it is
 //! a commit already checked out.
 
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use tracing::debug;
 
 use super::objects::escape;
-use super::tools::Tools;
+use super::tools::{ChartSource, HelmRepository, Tools};
 use crate::names::sha256_hex;
 use crate::output::unwritable;
 use crate::validate::{is_dir, subdirectories};
@@ -17,11 +19,20 @@ use crate::validate::{is_dir, subdirectories};
 pub(crate) struct Cache<'a, T> {
     dir: &'a Path,
     tools: &'a T,
+    /// Helm's repository entries, listed on the first pull from a URL.
+    helm_repositories: OnceCell<Vec<HelmRepository>>,
+    /// The entries whose index this run has updated.
+    updated: RefCell<HashSet<String>>,
 }
 
 impl<'a, T: Tools> Cache<'a, T> {
     pub(crate) fn new(dir: &'a Path, tools: &'a T) -> Self {
-        Self { dir, tools }
+        Self {
+            dir,
+            tools,
+            helm_repositories: OnceCell::new(),
+            updated: RefCell::default(),
+        }
     }
 
     /// The directory of `chart` at `version` from `repository`, pulled when
@@ -40,14 +51,44 @@ impl<'a, T: Tools> Cache<'a, T> {
         let parent = dir.parent().unwrap_or(self.dir);
         fs::create_dir_all(parent).with_context(|| unwritable(parent))?;
         let pulled = tempfile::tempdir_in(parent).with_context(|| unwritable(parent))?;
+        let source = self.source(repository)?;
         self.tools
-            .helm_pull(repository, chart, version, pulled.path())?;
+            .helm_pull(&source, chart, version, pulled.path())?;
         let [(_, untarred)] = <[_; 1]>::try_from(subdirectories(pulled.path())?).map_err(|_| {
             anyhow::anyhow!("`helm pull` of {chart} {version} gave no single chart directory")
         })?;
         settle(&untarred, &dir)?;
         debug!(%repository, %chart, %version, "chart pulled");
         Ok(dir)
+    }
+
+    /// Where `helm pull` finds the charts of `repository`. `helm pull --repo`
+    /// sends no credentials, not even those of an entry of Helm's repository
+    /// configuration with the same URL, so a repository with an entry is
+    /// pulled through it, its cached index updated once per run first.
+    fn source(&self, repository: &str) -> Result<ChartSource> {
+        // The layout writes an OCI registry without a scheme (§8.2).
+        if !repository.contains("://") {
+            return Ok(ChartSource::Oci(repository.to_owned()));
+        }
+        let entries = if let Some(entries) = self.helm_repositories.get() {
+            entries
+        } else {
+            let listed = self.tools.helm_repositories()?;
+            self.helm_repositories.get_or_init(|| listed)
+        };
+        let Some(entry) = entries
+            .iter()
+            .find(|entry| same_url(&entry.url, repository))
+        else {
+            return Ok(ChartSource::Url(repository.to_owned()));
+        };
+        if !self.updated.borrow().contains(&entry.name) {
+            self.tools.helm_repo_update(&entry.name)?;
+            self.updated.borrow_mut().insert(entry.name.clone());
+        }
+        debug!(%repository, entry = %entry.name, "pulling through Helm's repository entry");
+        Ok(ChartSource::Entry(entry.name.clone()))
     }
 
     /// The files of `revision` of the Git repository `url`, fetched unless
@@ -90,6 +131,10 @@ fn settle(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
+fn same_url(one: &str, other: &str) -> bool {
+    one.trim_end_matches('/') == other.trim_end_matches('/')
+}
+
 /// A directory name for a repository URL, which holds characters no file name
 /// may.
 fn key(url: &str) -> String {
@@ -112,7 +157,7 @@ mod tests {
     use mockall::predicate::eq;
 
     use super::Cache;
-    use crate::render::tools::MockTools;
+    use crate::render::tools::{ChartSource, HelmRepository, MockTools};
 
     const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -128,8 +173,13 @@ mod tests {
         let mut tools = MockTools::new();
         tools
             .expect_helm_pull()
-            .withf(|repository, chart, version, _| {
-                (repository, chart, version) == ("ghcr.io/argoproj/argo-helm", "argo-cd", "10.11.6")
+            .withf(|source, chart, version, _| {
+                (source, chart, version)
+                    == (
+                        &ChartSource::Oci("ghcr.io/argoproj/argo-helm".to_owned()),
+                        "argo-cd",
+                        "10.11.6",
+                    )
             })
             .times(1)
             .returning(|_, _, _, destination| {
@@ -149,6 +199,10 @@ mod tests {
     fn pulls_each_version_apart() {
         let dir = tempfile::tempdir().unwrap();
         let mut tools = MockTools::new();
+        tools
+            .expect_helm_repositories()
+            .times(1)
+            .returning(|| Ok(Vec::new()));
         tools.expect_helm_pull().times(2).returning(|_, _, _, d| {
             pull_into(d);
             Ok(())
@@ -161,6 +215,102 @@ mod tests {
             .chart("https://charts.example.com", "argo-cd", "2.0.0")
             .unwrap();
         assert_ne!(one, two);
+    }
+
+    fn entry(name: &str, url: &str) -> HelmRepository {
+        HelmRepository {
+            name: name.to_owned(),
+            url: url.to_owned(),
+        }
+    }
+
+    #[test]
+    fn pulls_a_repository_without_an_entry_by_url() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tools = MockTools::new();
+        tools
+            .expect_helm_repositories()
+            .times(1)
+            .returning(|| Ok(vec![entry("other", "https://other.example.com")]));
+        tools.expect_helm_repo_update().never();
+        tools
+            .expect_helm_pull()
+            .withf(|source, _, _, _| {
+                source == &ChartSource::Url("https://charts.example.com".to_owned())
+            })
+            .times(2)
+            .returning(|_, _, _, d| {
+                pull_into(d);
+                Ok(())
+            });
+        let cache = Cache::new(dir.path(), &tools);
+        for version in ["1.0.0", "2.0.0"] {
+            cache
+                .chart("https://charts.example.com", "argo-cd", version)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn pulls_through_the_entry_of_a_repository_updated_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tools = MockTools::new();
+        tools.expect_helm_repositories().times(1).returning(|| {
+            Ok(vec![
+                entry("other", "https://other.example.com"),
+                entry("private", "https://charts.example.com/helm/"),
+                entry("again", "https://charts.example.com/helm"),
+            ])
+        });
+        tools
+            .expect_helm_repo_update()
+            .with(eq("private"))
+            .times(1)
+            .returning(|_| Ok(()));
+        tools
+            .expect_helm_pull()
+            .withf(|source, _, _, _| source == &ChartSource::Entry("private".to_owned()))
+            .times(2)
+            .returning(|_, _, _, d| {
+                pull_into(d);
+                Ok(())
+            });
+        let cache = Cache::new(dir.path(), &tools);
+        for (chart, version) in [
+            ("argo-cd", "1.0.0"),
+            ("argo-cd", "2.0.0"),
+            ("argo-cd", "1.0.0"),
+        ] {
+            cache
+                .chart("https://charts.example.com/helm", chart, version)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn lists_no_entry_for_a_cached_chart_or_an_oci_registry() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tools = MockTools::new();
+        tools.expect_helm_repositories().never();
+        tools.expect_helm_pull().times(1).returning(|_, _, _, d| {
+            pull_into(d);
+            Ok(())
+        });
+        let cache = Cache::new(dir.path(), &tools);
+        cache
+            .chart("ghcr.io/argoproj/argo-helm", "argo-cd", "1.0.0")
+            .unwrap();
+        fs::create_dir_all(
+            dir.path()
+                .join("charts")
+                .join(super::key("https://charts.example.com"))
+                .join("argo-cd")
+                .join("1.0.0"),
+        )
+        .unwrap();
+        cache
+            .chart("https://charts.example.com", "argo-cd", "1.0.0")
+            .unwrap();
     }
 
     fn checkout_tools(fetches: usize) -> MockTools {

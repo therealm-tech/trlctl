@@ -438,6 +438,18 @@ configuration, `git` with its credential helpers and `insteadOf` rewrites,
 `kustomize` for its remote bases. The URLs trlctl passes have their
 credentials removed, so it never reads nor logs a secret.
 
+**A chart repository through Helm's own entry.** `helm pull --repo <url>`
+sends no credentials, not even those of a `helm repo add` entry with the same
+URL; only a reference through the entry, `<name>/<chart>`, does. So
+[`render/cache.rs`](src/render/cache.rs) looks the URL up in
+`helm repo list`, which shows names and URLs but no credential, and pulls
+through the first entry that matches, after a `helm repo update` of that entry
+once per run, since `<name>/<chart>` resolves versions from Helm's cached
+index. A URL with no entry is pulled anonymously with `--repo`, so a public
+repository needs no configuration. Pulling the archive's absolute URL would
+also make Helm find the entry, but only by matching it against the cached
+indexes, whose URLs trlctl cannot predict and which must all exist.
+
 **Argo CD's choices, from the binding.** The layout leaves the Helm release
 name and the cluster's capabilities to the deploying system (§8.4). `render`
 takes the release name the binding's
