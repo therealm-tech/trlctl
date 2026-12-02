@@ -91,7 +91,7 @@ fn lists_the_extra_manifests_of_an_app_and_of_the_instances_that_deploy_them() {
     assert_eq!(model.catalog.apps["whoami"].extra_manifests, policies);
     assert_eq!(model.instances[WHOAMI_PROD].extra_manifests, policies);
     let dev = &model.instances["nonprod-1/dev/whoami/default"];
-    assert!(dev.extra_manifests.is_empty());
+    assert_eq!(dev.extra_manifests, Vec::<String>::new());
     assert_eq!(
         dev.config
             .provenance
@@ -99,7 +99,10 @@ fn lists_the_extra_manifests_of_an_app_and_of_the_instances_that_deploy_them() {
             .map(String::as_str),
         Some("envs/dev/apps/whoami/app.yaml")
     );
-    assert!(model.catalog.apps["katib"].extra_manifests.is_empty());
+    assert_eq!(
+        model.catalog.apps["katib"].extra_manifests,
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -313,7 +316,7 @@ fn resolves_the_env_level_from_the_repository_of_the_cluster() {
         root.join("envs/prod/apps/whoami/values.yaml").is_file(),
         "the first repo platform sets values for whoami in prod"
     );
-    assert!(env_values(WHOAMI_PROD).is_empty());
+    assert_eq!(env_values(WHOAMI_PROD), Vec::<String>::new());
     let env_level = model.instances[WHOAMI_PROD]
         .documentation
         .iter()

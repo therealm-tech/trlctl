@@ -209,6 +209,6 @@ mod tests {
         let (a, b) = (node("a"), node("b"));
         let graph: BTreeMap<&Instance, BTreeSet<&Instance>> =
             BTreeMap::from([(&a, BTreeSet::from([&b])), (&b, BTreeSet::new())]);
-        assert!(cycles(&graph).is_empty());
+        assert_eq!(cycles(&graph), Vec::<Vec<&Instance>>::new());
     }
 }

@@ -113,8 +113,11 @@ mod tests {
 
     #[test]
     fn reads_no_other_kind_nor_a_workload_of_another_group() {
-        assert!(images(&templated("v1", "ConfigMap")).is_empty());
-        assert!(images(&templated("example.com/v1", "Deployment")).is_empty());
-        assert!(images(&object("v1", "Pod", json!({}))).is_empty());
+        assert_eq!(images(&templated("v1", "ConfigMap")), Vec::<&str>::new());
+        assert_eq!(
+            images(&templated("example.com/v1", "Deployment")),
+            Vec::<&str>::new()
+        );
+        assert_eq!(images(&object("v1", "Pod", json!({}))), Vec::<&str>::new());
     }
 }
