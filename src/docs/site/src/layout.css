@@ -330,11 +330,13 @@
 }
 
 .sl-markdown-content :is(.tl-manifests, .tl-sbom) .tl-side {
-	grid-template-columns: max-content auto;
+	grid-template-columns: max-content max-content;
+	justify-content: start;
 }
 
 .sl-markdown-content :is(.tl-manifests, .tl-sbom) .tl-side .tl-chip {
 	max-width: none;
+	overflow: visible;
 }
 
 /* A cluster's charts and images: one row per instance running each, the
