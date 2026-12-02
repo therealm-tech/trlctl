@@ -17,6 +17,16 @@
         "$ref": "#/$defs/Instance"
       }
     },
+    "inventoriedClusters": {
+      "description": "The clusters whose inventory `--sbom` gives, which hold the `sbom` of\neach of their instances; `null` without `--sbom`.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
     "platform": {
       "$ref": "#/$defs/Platform"
     },
@@ -134,6 +144,17 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "sbom": {
+          "description": "What its instances run, from the inventory `trlctl sbom` wrote; `null`\nunless the inventory holds the cluster.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClusterInventory"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -141,6 +162,33 @@
         "documentation",
         "repo",
         "envs"
+      ]
+    },
+    "ClusterChart": {
+      "type": "object",
+      "properties": {
+        "instances": {
+          "description": "The ids of the instances deploying it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "url",
+        "instances"
       ]
     },
     "ClusterEnv": {
@@ -160,6 +208,61 @@
       "required": [
         "documentation",
         "instances"
+      ]
+    },
+    "ClusterImage": {
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instances": {
+          "description": "The ids of the instances running it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "instances"
+      ]
+    },
+    "ClusterInventory": {
+      "description": "The charts and images of a cluster's inventory, each once, with the\ninstances running it.",
+      "type": "object",
+      "properties": {
+        "charts": {
+          "description": "By name, version and URL.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClusterChart"
+          }
+        },
+        "images": {
+          "description": "By name, tag and digest.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClusterImage"
+          }
+        }
+      },
+      "required": [
+        "charts",
+        "images"
       ]
     },
     "DependencyGraph": {
@@ -372,6 +475,17 @@
             "type": "string"
           }
         },
+        "sbom": {
+          "description": "What the instance runs, from the inventory `trlctl sbom` wrote; `null`\nunless the inventory holds its cluster.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Inventory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "source": {
           "$ref": "#/$defs/Source"
         },
@@ -404,6 +518,105 @@
         "documentation",
         "dependencies",
         "dependents"
+      ]
+    },
+    "Inventory": {
+      "description": "The charts and images of one instance in its cluster's inventory.",
+      "type": "object",
+      "properties": {
+        "charts": {
+          "description": "The chart of its source, if any, then those `sbom` declares, by name.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InventoryChart"
+          }
+        },
+        "images": {
+          "description": "By name, then by reference.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InventoryImage"
+          }
+        }
+      },
+      "required": [
+        "charts",
+        "images"
+      ]
+    },
+    "InventoryChart": {
+      "type": "object",
+      "properties": {
+        "declaredIn": {
+          "description": "The `app.yaml` declaring it in `sbom`; `null` for the chart of the\nsource.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LevelFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "description": "The chart repository or OCI registry (`oci://…`) it is pulled from, or\nthe Git repository of the repo catalogue that holds it.",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "url"
+      ]
+    },
+    "InventoryImage": {
+      "type": "object",
+      "properties": {
+        "declaredIn": {
+          "description": "The `app.yaml` declaring it in `sbom`, if one does.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LevelFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "digest": {
+          "description": "`<algorithm>:<encoded>`, when the reference names one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "`<registry>/<repository>`, as the container runtime pulls it.",
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workloads": {
+          "description": "The workloads running it, as `<kind>/<name>`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "workloads"
       ]
     },
     "Level": {

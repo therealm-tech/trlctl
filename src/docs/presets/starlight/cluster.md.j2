@@ -11,7 +11,7 @@ sidebar:
 {{ cluster.documentation.readme | markdown(strip_title=true) }}
 
 {% endif %}
-<table>
+<div class="tl-scroll"><table>
 <tbody>
 <tr><th>Envs</th><td>{% for name in cluster.envs %}<a href="#{{ name | lower }}">{{ name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
 {% for role, label in [("catalog", "Catalogue"), ("platform", "Platform")] %}
@@ -21,8 +21,13 @@ sidebar:
 {% if cluster.bootstrap %}
 <tr><th>Bootstrap</th><td><a href="{{ cluster.bootstrap | href }}">{{ cluster.bootstrap.title or "BOOTSTRAP.md" }}</a></td></tr>
 {% endif %}
+{% if cluster.sbom %}
+<tr><th>SBOM</th><td><a href="{{ link("sbom", cluster.name) }}">{% set c = cluster.sbom.charts | length %}{% set i = cluster.sbom.images | length %}{{ c }} chart{{ "s" if c != 1 }}, {{ i }} image{{ "s" if i != 1 }}</a></td></tr>
+{% elif model.inventoriedClusters is not none %}
+<tr><th>SBOM</th><td><span class="tl-muted">No inventory: run <code>trlctl sbom {{ cluster.name }}</code></span></td></tr>
+{% endif %}
 </tbody>
-</table>
+</table></div>
 {{ m.documents(cluster.documentation) }}
 {% for env_name, env in cluster.envs | items %}
 
@@ -39,7 +44,7 @@ sidebar:
 {% for item in env.documentation.docs %}
 - [{{ item.title }}]({{ item | href }})
 {% endfor %}
-<table>
+<div class="tl-scroll"><table>
 <thead><tr><th>App</th><th>Chart</th><th>Version</th><th>Set for {{ cluster.name }} · {{ env_name }}</th></tr></thead>
 <tbody>
 {% for id in env.instances %}
@@ -47,5 +52,5 @@ sidebar:
 <tr><td><a href="{{ link("instance", id) }}">{{ instance.app }}{% if instance.instance != "default" %} · {{ instance.instance }}{% endif %}</a></td><td>{% if instance.source.chart %}<code>{{ instance.source.chart }}</code>{% endif %}</td><td class="tl-nowrap">{{ m.version(instance) }}</td><td>{{ m.below(id, instance) }}</td></tr>
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 {% endfor %}

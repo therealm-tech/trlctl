@@ -44,7 +44,7 @@ sidebar:
 
 ## Apps
 
-<table class="tl-apps">
+<div class="tl-scroll"><table class="tl-apps">
 <thead><tr><th>App</th><th>Chart</th><th>Type</th><th>Version</th><th>Runs on</th></tr></thead>
 <tbody>
 {% for name, app in model.catalog.apps | items %}
@@ -64,7 +64,7 @@ sidebar:
 </span></td></tr>
 {% endfor %}
 </tbody>
-</table>
+</table></div>
 {% if model.dependencyGraph.edges %}
 
 ## Dependencies

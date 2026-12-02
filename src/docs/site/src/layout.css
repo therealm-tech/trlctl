@@ -107,21 +107,23 @@
 	font-size: var(--sl-text-sm);
 }
 
-/* Names wrap at their hyphens; a table still wider than the page scrolls in
-   its own box. */
+/* Every table fills the page, and one wider than it scrolls in its own box
+   rather than cutting a value. */
 .sl-markdown-content .tl-scroll {
 	overflow-x: auto;
 }
 
-.sl-markdown-content .tl-matrix {
+.sl-markdown-content .tl-scroll > table {
 	display: table;
 	width: 100%;
 }
 
+/* Levels and files stay on one line: the table scrolls instead. */
 .sl-markdown-content .tl-matrix th,
 .sl-markdown-content .tl-matrix td {
 	font-family: var(--__sl-font-mono);
 	font-size: var(--sl-text-sm);
+	white-space: nowrap;
 }
 
 /* A level's chip starts where its column's files do: the arrow before it
@@ -130,10 +132,6 @@
 	position: relative;
 	font-family: inherit;
 	vertical-align: top;
-}
-
-.sl-markdown-content .tl-matrix thead .tl-chip {
-	white-space: normal;
 }
 
 .sl-markdown-content .tl-chain {
@@ -297,48 +295,8 @@
 	font-size: var(--sl-text-sm);
 }
 
-/* Kind, name and file share the width at fixed shares, the name the largest:
-   each value too long for its column ends in an ellipsis, in full on hover;
-   a name also on focus or tap, where it wraps. */
-.sl-markdown-content .tl-manifests {
-	display: table;
-	width: 100%;
-	table-layout: fixed;
-}
-
-.sl-markdown-content .tl-manifests th:nth-child(1) {
-	width: 27%;
-}
-
-.sl-markdown-content .tl-manifests th:nth-child(3) {
-	width: 35%;
-}
-
 .sl-markdown-content .tl-manifests td:last-child {
 	font-family: var(--__sl-font-mono);
-}
-
-.sl-markdown-content .tl-manifests td.tl-kind,
-.sl-markdown-content .tl-manifests .tl-file,
-.sl-markdown-content .tl-manifests td.tl-name code {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.sl-markdown-content .tl-manifests .tl-file {
-	display: block;
-}
-
-.sl-markdown-content .tl-manifests td.tl-name code {
-	display: inline-block;
-	max-width: 100%;
-	vertical-align: top;
-}
-
-.sl-markdown-content .tl-manifests td.tl-name code:focus {
-	white-space: normal;
-	overflow-wrap: anywhere;
 }
 
 /* A kind's files share its row span: only its first row draws a rule. */
@@ -351,6 +309,42 @@
 	padding-inline-start: 0;
 	font-weight: 600;
 	vertical-align: top;
+}
+
+.sl-markdown-content .tl-sbom td {
+	padding-inline-start: 1rem;
+	font-size: var(--sl-text-sm);
+	vertical-align: top;
+}
+
+.sl-markdown-content .tl-sbom .tl-file {
+	font-family: var(--__sl-font-mono);
+}
+
+/* Names, references and files stay on one line, their level's chip beside
+   them: the table scrolls instead. */
+.sl-markdown-content :is(.tl-manifests, .tl-sbom) td {
+	white-space: nowrap;
+}
+
+.sl-markdown-content :is(.tl-manifests, .tl-sbom) .tl-side {
+	grid-template-columns: max-content max-content;
+	justify-content: start;
+}
+
+.sl-markdown-content :is(.tl-manifests, .tl-sbom) .tl-side .tl-chip {
+	max-width: none;
+	overflow: visible;
+}
+
+/* A cluster's charts and images: one row per instance running each, the
+   chart or image spanning its rows, which only the first one rules off. */
+.sl-markdown-content .tl-sbom-cluster td {
+	border-bottom: 0;
+}
+
+.sl-markdown-content .tl-sbom-cluster tr.tl-first td {
+	border-top: 1px solid var(--sl-color-gray-5);
 }
 
 /* App lists: what runs where, grouped by cluster. */

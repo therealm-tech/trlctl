@@ -70,6 +70,23 @@ impl Layout {
         cmd
     }
 
+    /// `trlctl docs <args>` on the layout, with the inventory in `sbom`.
+    fn docs(&self, args: &[&str], sbom: &str) -> assert_cmd::Command {
+        let mut cmd = trlctl();
+        cmd.current_dir(self.dir.path())
+            .arg("docs")
+            .args(args)
+            .args([
+                "--catalog",
+                "layout",
+                "--platform",
+                "layout",
+                "--sbom",
+                sbom,
+            ]);
+        cmd
+    }
+
     fn read(&self, path: &str) -> String {
         fs::read_to_string(self.path(path)).unwrap()
     }
@@ -475,4 +492,278 @@ fn refuses_a_cluster_the_layout_has_not() {
         .code(2)
         .stderr(contains("c3 is no cluster of the layout"));
     assert!(!layout.path("out").exists());
+}
+
+/// A layout whose `web` declares an image and a chart, inventoried into `out`.
+fn inventoried() -> Layout {
+    let layout = Layout::new();
+    layout.app("db", "app:\n  path: apps/db/manifests\n", DB);
+    layout.app(
+        "web",
+        "app:\n  path: apps/web/manifests\n  sbom:\n    images:\n      ghcr.io/org/worker: \"1.0\"\n    charts:\n      addon:\n        url: ghcr.io/org/charts\n        version: 1.0.0\n",
+        WEB,
+    );
+    layout.sbom("out").assert().success();
+    layout
+}
+
+#[test]
+fn docs_export_carries_the_inventory() {
+    let layout = inventoried();
+    let output = layout.docs(&["export"], "out").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let model: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let sbom = &model["instances"]["c1/dev/web/default"]["sbom"];
+    assert_eq!(
+        sbom["charts"],
+        json!([{
+            "name": "addon",
+            "version": "1.0.0",
+            "url": "oci://ghcr.io/org/charts",
+            "declaredIn": {"level": "catalogue", "path": "apps/web/app.yaml"}
+        }])
+    );
+    assert_eq!(
+        sbom["images"],
+        json!([
+            {
+                "name": "ghcr.io/org/web",
+                "tag": "1.0",
+                "digest": null,
+                "workloads": ["Deployment/web"],
+                "declaredIn": null
+            },
+            {
+                "name": "ghcr.io/org/worker",
+                "tag": "1.0",
+                "digest": null,
+                "workloads": [],
+                "declaredIn": {"level": "catalogue", "path": "apps/web/app.yaml"}
+            }
+        ])
+    );
+    let upload = &model["instances"]["c1/dev/db/default"]["sbom"]["images"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|image| image["name"] == "ghcr.io/org/upload")
+        .unwrap()
+        .clone();
+    assert_eq!(upload["tag"], Value::Null);
+    assert!(
+        upload["digest"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:0123")
+    );
+}
+
+#[test]
+fn docs_export_has_no_inventory_without_sbom() {
+    let layout = Layout::new();
+    layout.app("web", "app:\n  path: apps/web/manifests\n", WEB);
+    let output = trlctl()
+        .current_dir(layout.dir.path())
+        .args([
+            "docs",
+            "export",
+            "--catalog",
+            "layout",
+            "--platform",
+            "layout",
+        ])
+        .output()
+        .unwrap();
+    let model: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        model["instances"]["c1/dev/web/default"]["sbom"],
+        Value::Null
+    );
+}
+
+#[test]
+fn docs_render_shows_the_inventory_of_each_instance() {
+    let layout = inventoried();
+    layout
+        .docs(&["render", "--out", "md"], "out")
+        .assert()
+        .success();
+    let page = layout.read("md/catalog/apps/web/index.md");
+    assert!(page.contains("## SBOM"), "{page}");
+    assert!(
+        page.contains("| `addon` | `1.0.0` | oci://ghcr.io/org/charts | `app.yaml` (catalogue) |"),
+        "{page}"
+    );
+    assert!(
+        page.contains("| `ghcr.io/org/web` | `1.0` | Deployment/web | — |"),
+        "{page}"
+    );
+    assert!(
+        page.contains("| `ghcr.io/org/worker` | `1.0` | — | `app.yaml` (catalogue) |"),
+        "{page}"
+    );
+    let db = layout.read("md/catalog/apps/db/index.md");
+    assert!(
+        db.contains("| `ghcr.io/org/upload` | `sha256:0123456789ab` | CronJob/backup | — |"),
+        "{db}"
+    );
+    assert!(
+        db.contains("| `docker.io/library/postgres` | `17` | CronJob/backup, StatefulSet/db | — |"),
+        "{db}"
+    );
+
+    layout
+        .docs(&["render", "--preset", "starlight", "--out", "site"], "out")
+        .assert()
+        .success();
+    let page = layout.read("site/catalog/apps/web/index.md");
+    assert!(
+        page.contains("<div class=\"tl-scroll\"><table class=\"tl-sbom\">"),
+        "{page}"
+    );
+    assert!(page.contains("<code>ghcr.io/org/worker</code>"), "{page}");
+}
+
+#[test]
+fn docs_render_shows_a_cluster_without_inventory_as_such() {
+    let layout = inventoried();
+    layout.write("layout/clusters/c2/cluster.yaml", CLUSTER);
+    layout.write("layout/clusters/c2/envs/dev/apps/web/default/app.yaml", "");
+
+    let output = layout.docs(&["export"], "out").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let model: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(model["inventoriedClusters"], json!(["c1"]));
+    assert_eq!(
+        model["instances"]["c2/dev/web/default"]["sbom"],
+        Value::Null
+    );
+
+    layout
+        .docs(&["render", "--out", "md"], "out")
+        .assert()
+        .success();
+    let c1 = layout.read("md/clusters/c1/envs/dev/apps/web/default/index.md");
+    assert!(c1.contains("| `ghcr.io/org/web` | `1.0` |"), "{c1}");
+    let c2 = layout.read("md/clusters/c2/envs/dev/apps/web/default/index.md");
+    assert!(
+        c2.contains("No inventory of c2: run `trlctl sbom c2` to list what it runs."),
+        "{c2}"
+    );
+    assert!(!layout.path("md/clusters/c2/sbom").exists());
+    let cluster = layout.read("md/clusters/c2/index.md");
+    assert!(
+        cluster.contains("| SBOM | No inventory: run `trlctl sbom c2` |"),
+        "{cluster}"
+    );
+}
+
+#[test]
+fn docs_render_writes_the_sbom_page_of_each_inventoried_cluster() {
+    let layout = inventoried();
+    let output = layout.docs(&["export"], "out").output().unwrap();
+    let model: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let sbom = &model["platform"]["clusters"]["c1"]["sbom"];
+    assert_eq!(
+        sbom["images"][1],
+        json!({
+            "name": "docker.io/library/postgres",
+            "tag": "17",
+            "digest": null,
+            "instances": ["c1/dev/db/default"]
+        }),
+        "{sbom:#}"
+    );
+
+    layout
+        .docs(&["render", "--out", "md"], "out")
+        .assert()
+        .success();
+    let page = layout.read("md/clusters/c1/sbom/index.md");
+    assert!(page.contains("1 chart and 5 images"), "{page}");
+    assert!(
+        page.contains("| `addon` | `1.0.0` | oci://ghcr.io/org/charts | [web](../../../catalog/apps/web/index.md) | dev | [default](../../../catalog/apps/web/index.md) |"),
+        "{page}"
+    );
+    assert!(
+        page.contains("| `docker.io/library/postgres` | `17` | [db](../../../catalog/apps/db/index.md) | dev | [default](../../../catalog/apps/db/index.md) |"),
+        "{page}"
+    );
+    let cluster = layout.read("md/clusters/c1/index.md");
+    assert!(
+        cluster.contains("| SBOM | [1 chart, 5 images](sbom/index.md) |"),
+        "{cluster}"
+    );
+
+    layout
+        .docs(&["render", "--preset", "starlight", "--out", "site"], "out")
+        .assert()
+        .success();
+    let page = layout.read("site/clusters/c1/sbom/index.md");
+    assert!(page.starts_with("---\ntitle: \"SBOM of c1\""), "{page}");
+    assert!(
+        page.contains("<th>Image</th><th>Version</th><th>App</th><th>Env</th><th>Instance</th>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<td><a href=\"../../../catalog/apps/db/\">db</a></td><td>dev</td><td><a href=\"../../../catalog/apps/db/\">default</a></td>"),
+        "{page}"
+    );
+}
+
+#[test]
+fn docs_render_shows_no_sbom_section_without_sbom() {
+    let layout = Layout::new();
+    layout.app("web", "app:\n  path: apps/web/manifests\n", WEB);
+    trlctl()
+        .current_dir(layout.dir.path())
+        .args([
+            "docs",
+            "render",
+            "--catalog",
+            "layout",
+            "--platform",
+            "layout",
+            "--out",
+            "md",
+        ])
+        .assert()
+        .success();
+    assert!(
+        !layout
+            .read("md/catalog/apps/web/index.md")
+            .contains("## SBOM")
+    );
+}
+
+#[test]
+fn docs_render_refuses_an_inventory_directory_that_does_not_exist() {
+    let layout = inventoried();
+    layout
+        .docs(&["render", "--out", "md"], "missing")
+        .assert()
+        .code(2)
+        .stderr(contains("missing is no directory"));
+}
+
+#[test]
+fn docs_render_refuses_an_inventory_of_another_state_of_the_layout() {
+    let layout = inventoried();
+    layout.app("api", "app:\n  path: apps/api/manifests\n", WEB);
+    layout
+        .docs(&["render", "--out", "md"], "out")
+        .assert()
+        .code(2)
+        .stderr(contains(
+            "has no component for the instance `c1/dev/api/default`",
+        ));
+
+    let layout = inventoried();
+    fs::remove_dir_all(layout.path("layout/apps/db")).unwrap();
+    fs::remove_dir_all(layout.path("layout/clusters/c1/envs/dev/apps/db")).unwrap();
+    layout
+        .docs(&["render", "--out", "md"], "out")
+        .assert()
+        .code(2)
+        .stderr(contains("has a component `c1/dev/db/default`"));
 }

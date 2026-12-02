@@ -1,0 +1,43 @@
+{% import "starlight/macros.j2" as m %}
+---
+title: {{ page.title | tojson }}
+sidebar:
+  label: SBOM
+---
+
+{% set inventory = cluster.sbom %}
+<div class="tl-crumbs">Clusters › <a href="{{ link("cluster", cluster.name) }}">{{ cluster.name }}</a> › SBOM</div>
+
+Everything {{ cluster.name }} runs, from the inventory `trlctl sbom` wrote: {% set c = inventory.charts | length %}{% set i = inventory.images | length %}{{ c }} chart{{ "s" if c != 1 }} and {{ i }} image{{ "s" if i != 1 }}, each with the instances running it: their app, env and name.
+{% if inventory.charts %}
+
+## Charts
+
+<div class="tl-scroll"><table class="tl-sbom tl-sbom-cluster tl-sbom-charts">
+<thead><tr><th>Chart</th><th>Version</th><th>Repository</th><th>App</th><th>Env</th><th>Instance</th></tr></thead>
+<tbody>
+{% for chart in inventory.charts %}
+{% set rows = chart.instances | length %}
+{% for id in chart.instances %}
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-name" rowspan="{{ rows }}"><code>{{ m.esc(chart.name) }}</code></td><td rowspan="{{ rows }}"><code>{{ m.esc(chart.version) }}</code></td><td class="tl-url" rowspan="{{ rows }}">{{ m.esc(chart.url) }}</td>{% endif %}{{ m.instance_cells(id, model.instances) }}</tr>
+{% endfor %}
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% if inventory.images %}
+
+## Images
+
+<div class="tl-scroll"><table class="tl-sbom tl-sbom-cluster">
+<thead><tr><th>Image</th><th>Version</th><th>App</th><th>Env</th><th>Instance</th></tr></thead>
+<tbody>
+{% for image in inventory.images %}
+{% set rows = image.instances | length %}
+{% for id in image.instances %}
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-name" rowspan="{{ rows }}"><code>{{ m.esc(image.name) }}</code></td><td rowspan="{{ rows }}">{{ m.image_version(image) }}</td>{% endif %}{{ m.instance_cells(id, model.instances) }}</tr>
+{% endfor %}
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}

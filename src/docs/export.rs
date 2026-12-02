@@ -186,6 +186,7 @@ impl Walk<'_> {
                 clusters,
             },
             dependency_graph: graph(&instances),
+            inventoried_clusters: None,
             instances,
         })
     }
@@ -231,6 +232,7 @@ impl Walk<'_> {
             bootstrap: document(platform, &at.dir.join("BOOTSTRAP.md"))?,
             repo: repos,
             envs,
+            sbom: None,
         })
     }
 
@@ -398,6 +400,7 @@ impl Walk<'_> {
                 documentation,
                 dependencies: Vec::new(),
                 dependents: Vec::new(),
+                sbom: None,
             },
         })
     }

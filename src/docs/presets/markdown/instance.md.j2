@@ -6,4 +6,4 @@ Clusters › [{{ instance.cluster }}]({{ link("cluster", instance.cluster) }}) �
 {% set others = model.catalog.apps[instance.app].instances | reject("eq", instance.id) | list %}
 > Instance of [{{ instance.app }}]({{ link("app", instance.app) }}) on {{ instance.cluster }}, env {{ instance.env }}{% if instance.instance != "default" %}, named {{ instance.instance }}{% endif %}.{% if others %} Also on: {% for id in others %}[{{ m.where(model.instances[id]) }}]({{ link("instance", id) }}){% if not loop.last %} · {% endif %}{% endfor %}.{% endif +%}
 
-{{ m.body(instance.id, instance, model.instances) }}
+{{ m.body(instance.id, instance, model.instances, model.inventoriedClusters) }}

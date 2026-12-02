@@ -165,16 +165,67 @@
 {% macro manifests(cluster, groups, chips=true) -%}
 {% set ns = namespace(rows=[]) -%}
 {% for objects, level in groups %}{% for object in objects %}{% set ns.rows = ns.rows + [{"kind": object.kind, "name": object.name, "file": object.file, "level": level}] %}{% endfor %}{% endfor -%}
-<table class="tl-manifests">
+<div class="tl-scroll"><table class="tl-manifests">
 <thead><tr><th>Kind</th><th>Name</th><th>File</th></tr></thead>
 <tbody>
 {% for group in ns.rows | sort(attribute="kind") | groupby("kind") %}
 {% for row in group.list %}
-<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.list | length }}" title="{{ esc(group.grouper) }}">{{ esc(group.grouper) }}</td>{% endif %}<td class="tl-name"><code title="{{ esc(row.name) }}" tabindex="0">{{ esc(row.name) }}</code></td><td>{% if chips %}<span class="tl-side">{% endif %}<span class="tl-file" title="{{ esc(basename(row.file)) }}">{{ source(cluster, row.level.role, row.file, basename(row.file)) }}</span>{% if chips %}{{ chip(row.level.level, row.level.name, row.level.dir) }}</span>{% endif %}</td></tr>
+<tr{% if loop.first %} class="tl-first"{% endif %}>{% if loop.first %}<td class="tl-kind" rowspan="{{ group.list | length }}">{{ esc(group.grouper) }}</td>{% endif %}<td class="tl-name"><code>{{ esc(row.name) }}</code></td><td>{% if chips %}<span class="tl-side">{% endif %}<span class="tl-file">{{ source(cluster, row.level.role, row.file, basename(row.file)) }}</span>{% if chips %}{{ chip(row.level.level, row.level.name, row.level.dir) }}</span>{% endif %}</td></tr>
 {% endfor %}
 {% endfor %}
 </tbody>
-</table>
+</table></div>
+{%- endmacro %}
+
+{#- A digest as `<algorithm>:` and the first 12 characters of its value. -#}
+{% macro short_digest(digest) %}{% set parts = digest | split(":") | list %}{{ parts[0] }}:{{ parts[1][:12] }}{% endmacro %}
+
+{#- An inventoried image's tag and short digest, one per line. -#}
+{% macro image_version(image) -%}
+<span class="tl-lines">{% if image.tag %}<code>{{ esc(image.tag) }}</code>{% endif %}{% if image.digest %}<code title="{{ esc(image.digest) }}">{{ esc(short_digest(image.digest)) }}</code>{% endif %}</span>
+{%- endmacro %}
+
+{#- The app, env and instance cells of the instance `id`, linking its app and
+    its page. -#}
+{% macro instance_cells(id, instances) -%}
+{% set i = instances[id] %}<td><a href="{{ link("app", i.app) }}">{{ esc(i.app) }}</a></td><td>{{ esc(i.env) }}</td><td><a href="{{ link("instance", id) }}">{{ esc(i.instance) }}</a></td>
+{%- endmacro %}
+
+{#- The level file declaring an inventoried chart or image, with its level's
+    chip, or `—`. -#}
+{% macro declared_in(instance, all, file) -%}
+{% if file %}{% set level = all | selectattr("level", "eq", file.level) | first %}<span class="tl-side"><span class="tl-file" title="{{ esc(file.path) }}">{{ source(instance.cluster, level.role, file.path, basename(file.path)) }}</span>{{ chip(level.level, level.name, level.dir) }}</span>{% else %}<span class="tl-muted">—</span>{% endif %}
+{%- endmacro %}
+
+{#- What the instance runs, from the inventory `trlctl sbom` wrote: its
+    charts, then its images. -#}
+{% macro inventory(instance, all) -%}
+{% if instance.sbom.charts %}
+<div class="tl-scroll"><table class="tl-sbom">
+<thead><tr><th>Chart</th><th>Version</th><th>Repository</th><th>Declared in</th></tr></thead>
+<tbody>
+{% for chart in instance.sbom.charts %}
+<tr><td class="tl-name"><code>{{ esc(chart.name) }}</code></td><td><code>{{ esc(chart.version) }}</code></td><td class="tl-url">{{ esc(chart.url) }}</td><td>{{ declared_in(instance, all, chart.declaredIn) }}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% if instance.sbom.images %}
+{% if instance.sbom.charts %}
+
+{% endif %}
+<div class="tl-scroll"><table class="tl-sbom">
+<thead><tr><th>Image</th><th>Version</th><th>Run by</th><th>Declared in</th></tr></thead>
+<tbody>
+{% for image in instance.sbom.images %}
+<tr><td class="tl-name"><code>{{ esc(image.name) }}</code></td><td>{{ image_version(image) }}</td><td>{% if image.workloads %}<span class="tl-lines">{% for workload in image.workloads %}<span>{{ esc(workload) }}</span>{% endfor %}</span>{% else %}<span class="tl-muted">—</span>{% endif %}</td><td>{{ declared_in(instance, all, image.declaredIn) }}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% if not instance.sbom.charts and not instance.sbom.images %}
+<p class="tl-hint">The inventory lists no chart and no image.</p>
+{% endif %}
 {%- endmacro %}
 
 {#- Whether the instance leaves out the extra manifests of its app. -#}
@@ -182,7 +233,7 @@
 
 {#- Everything about one instance: configuration, overrides, manifests, the
     READMEs below the catalogue's, dependencies. -#}
-{% macro body(id, instance, instances) -%}
+{% macro body(id, instance, instances, inventoried=none) -%}
 {% set all = levels(id) -%}
 ## Configuration
 
@@ -200,6 +251,17 @@
 {% if instance.extraManifestObjects or instance.manifestObjects %}
 {{ manifests(instance.cluster, [[instance.extraManifestObjects, all[0]], [instance.manifestObjects, all[3]]]) }}
 {% endif %}
+{% endif %}
+{% if instance.sbom %}
+
+## SBOM
+
+{{ inventory(instance, all) }}
+{% elif inventoried is not none %}
+
+## SBOM
+
+<p class="tl-hint">No inventory of {{ esc(instance.cluster) }}: run <code>trlctl sbom {{ esc(instance.cluster) }}</code> to list what it runs.</p>
 {% endif %}
 {% for level in instance.documentation if level.level != "catalogue" and level.documentation.readme %}
 {% if loop.first %}

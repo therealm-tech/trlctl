@@ -10,4 +10,4 @@ sidebar:
 {% set others = model.catalog.apps[instance.app].instances | reject("eq", instance.id) | list %}
 <p class="tl-callout">Instance of <a href="{{ link("app", instance.app) }}">{{ instance.app }}</a> on {{ instance.cluster }}, env {{ instance.env }}{% if instance.instance != "default" %}, named {{ instance.instance }}{% endif %}.{% if others %} Also on: {% for id in others %}<a href="{{ link("instance", id) }}">{{ m.where(model.instances[id]) }}</a>{% if not loop.last %} · {% endif %}{% endfor %}.{% endif %}</p>
 
-{{ m.body(instance.id, instance, model.instances) }}
+{{ m.body(instance.id, instance, model.instances, model.inventoriedClusters) }}

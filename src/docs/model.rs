@@ -26,6 +26,9 @@ pub struct Export {
     /// Every instance, keyed by its id `<cluster>/<env>/<app>/<instance>`.
     pub instances: BTreeMap<String, Instance>,
     pub dependency_graph: DependencyGraph,
+    /// The clusters whose inventory `--sbom` gives, which hold the `sbom` of
+    /// each of their instances; `null` without `--sbom`.
+    pub inventoried_clusters: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -88,6 +91,43 @@ pub struct Cluster {
     pub bootstrap: Option<Document>,
     pub repo: Repos,
     pub envs: BTreeMap<String, ClusterEnv>,
+    /// What its instances run, from the inventory `trlctl sbom` wrote; `null`
+    /// unless the inventory holds the cluster.
+    pub sbom: Option<ClusterInventory>,
+}
+
+/// The charts and images of a cluster's inventory, each once, with the
+/// instances running it.
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterInventory {
+    /// By name, version and URL.
+    pub charts: Vec<ClusterChart>,
+    /// By name, tag and digest.
+    pub images: Vec<ClusterImage>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterChart {
+    pub name: String,
+    pub version: String,
+    pub url: String,
+    /// The ids of the instances deploying it.
+    pub instances: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterImage {
+    pub name: String,
+    pub tag: Option<String>,
+    pub digest: Option<String>,
+    /// The ids of the instances running it.
+    pub instances: Vec<String>,
 }
 
 /// An env as one cluster runs it.
@@ -154,6 +194,49 @@ pub struct Instance {
     pub dependencies: Vec<String>,
     /// The ids of the instances that depend on this one.
     pub dependents: Vec<String>,
+    /// What the instance runs, from the inventory `trlctl sbom` wrote; `null`
+    /// unless the inventory holds its cluster.
+    pub sbom: Option<Inventory>,
+}
+
+/// The charts and images of one instance in its cluster's inventory.
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Inventory {
+    /// The chart of its source, if any, then those `sbom` declares, by name.
+    pub charts: Vec<InventoryChart>,
+    /// By name, then by reference.
+    pub images: Vec<InventoryImage>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryChart {
+    pub name: String,
+    pub version: String,
+    /// The chart repository or OCI registry (`oci://…`) it is pulled from, or
+    /// the Git repository of the repo catalogue that holds it.
+    pub url: String,
+    /// The `app.yaml` declaring it in `sbom`; `null` for the chart of the
+    /// source.
+    pub declared_in: Option<LevelFile>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryImage {
+    /// `<registry>/<repository>`, as the container runtime pulls it.
+    pub name: String,
+    pub tag: Option<String>,
+    /// `<algorithm>:<encoded>`, when the reference names one.
+    pub digest: Option<String>,
+    /// The workloads running it, as `<kind>/<name>`.
+    pub workloads: Vec<String>,
+    /// The `app.yaml` declaring it in `sbom`, if one does.
+    pub declared_in: Option<LevelFile>,
 }
 
 #[derive(Debug, Serialize)]

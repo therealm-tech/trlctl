@@ -39,6 +39,7 @@ kind; a kind without a template renders no page.
 | `env` | env that has an instance | `envs/<env>/index.<ext>` |
 | `cluster` | cluster | `clusters/<cluster>/index.<ext>` |
 | `instance` | instance | `clusters/<cluster>/envs/<env>/apps/<app>/<instance>/index.<ext>` |
+| `sbom` | cluster the inventory of [`--sbom`](/guides/docs-render/#the-sbom) holds | `clusters/<cluster>/sbom/index.<ext>` |
 | `doc` | Markdown document of a `docs/` directory, and `BOOTSTRAP.md` of a cluster | its path in the layout, the catalogue's under `catalog/`, with the template's extension |
 
 Without a `doc` template, each document is written as it is, with its relative
@@ -63,7 +64,8 @@ Every template receives:
 - `page`: `kind`, `title`, and `output`, the page's path relative to the
   output directory;
 - the object of the page: `app`, `env` or `cluster` (the model's object, with
-  its `name`), `instance` (the model's instance, with its `id`), or `doc`.
+  its `name`; a `sbom` page gets its `cluster`), `instance` (the model's
+  instance, with its `id`), or `doc`.
 
 Every document of the model, a `README.md`, a `BOOTSTRAP.md` or a page of
 `docs/`, also carries `role` (`catalog` or `platform`), `repository` (the

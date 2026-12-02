@@ -11,7 +11,7 @@
 {% endif %}
 {{ m.documents(app.documentation) }}
 {% if ids | length == 1 %}
-{{ m.body(ids[0], first, model.instances) }}
+{{ m.body(ids[0], first, model.instances, model.inventoriedClusters) }}
 {% elif ids %}
 ## Deployments
 

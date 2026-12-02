@@ -147,12 +147,48 @@ Keys set at more than one level: the value that wins, then the ones it overrides
 {% endfor %}
 {%- endmacro %}
 
+{#- A digest as `<algorithm>:` and the first 12 characters of its value. -#}
+{% macro short_digest(digest) %}{% set parts = digest | split(":") | list %}{{ parts[0] }}:{{ parts[1][:12] }}{% endmacro %}
+
+{#- An inventoried image's tag and short digest. -#}
+{% macro image_version(image) %}{% if image.tag %}`{{ cell(image.tag) }}`{% endif %}{% if image.tag and image.digest %} {% endif %}{% if image.digest %}`{{ short_digest(image.digest) }}`{% endif %}{% endmacro %}
+
+{#- The level file declaring an inventoried chart or image, or `—`. -#}
+{% macro declared_in(instance, all, file) -%}
+{% if file %}{% set level = all | selectattr("level", "eq", file.level) | first %}{{ source(instance.cluster, level.role, file.path, basename(file.path)) }} ({{ level.name }}){% else %}—{% endif %}
+{%- endmacro %}
+
+{#- What the instance runs, from the inventory `trlctl sbom` wrote: its
+    charts, then its images. -#}
+{% macro inventory(instance, all) -%}
+{% if instance.sbom.charts %}
+| Chart | Version | Repository | Declared in |
+| --- | --- | --- | --- |
+{% for chart in instance.sbom.charts %}
+| `{{ cell(chart.name) }}` | `{{ cell(chart.version) }}` | {{ cell(chart.url) }} | {{ declared_in(instance, all, chart.declaredIn) }} |
+{% endfor %}
+{% endif %}
+{% if instance.sbom.images %}
+{% if instance.sbom.charts %}
+
+{% endif %}
+| Image | Version | Run by | Declared in |
+| --- | --- | --- | --- |
+{% for image in instance.sbom.images %}
+| `{{ cell(image.name) }}` | {{ image_version(image) }} | {{ image.workloads | map("string") | join(", ") | replace("|", "\\|") or "—" }} | {{ declared_in(instance, all, image.declaredIn) }} |
+{% endfor %}
+{% endif %}
+{% if not instance.sbom.charts and not instance.sbom.images %}
+The inventory lists no chart and no image.
+{% endif %}
+{%- endmacro %}
+
 {#- Whether the instance leaves out the extra manifests of its app. -#}
 {% macro opts_out(instance) %}{{ "yes" if instance.config.effective.extraManifests is false else "" }}{% endmacro %}
 
 {#- Everything about one instance: configuration, overrides, manifests, the
     READMEs below the catalogue's, dependencies. -#}
-{% macro body(id, instance, instances) -%}
+{% macro body(id, instance, instances, inventoried=none) -%}
 {% set all = levels(id) -%}
 ## Configuration
 
@@ -171,6 +207,17 @@ The extra manifests of the app are not deployed: {{ level.name }} {{ source(inst
 {% if instance.extraManifestObjects or instance.manifestObjects %}
 {{ manifests(instance.cluster, [[instance.extraManifestObjects, all[0]], [instance.manifestObjects, all[3]]]) }}
 {% endif %}
+{% endif %}
+{% if instance.sbom %}
+
+## SBOM
+
+{{ inventory(instance, all) }}
+{% elif inventoried is not none %}
+
+## SBOM
+
+No inventory of {{ instance.cluster }}: run `trlctl sbom {{ instance.cluster }}` to list what it runs.
 {% endif %}
 {% for level in instance.documentation if level.level != "catalogue" and level.documentation.readme %}
 {% if loop.first %}

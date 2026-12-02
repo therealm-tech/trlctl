@@ -55,7 +55,13 @@ holds:
   its Helm values files and the values they set, merged the same way, the
   extra manifests of its app it deploys and the plain manifests of its
   `manifests/`, with the kind and name of each object they declare, the
-  instances it depends on and those depending on it;
+  instances it depends on and those depending on it, and its `sbom`: `null`,
+  unless `--sbom` gives the directory of an inventory
+  [`trlctl sbom`](/guides/sbom/) wrote, whose charts and images it then
+  holds, as [`docs render`](/guides/docs-render/#the-sbom) reads it, for
+  each cluster `inventoriedClusters` lists, whose `sbom` then holds every
+  chart and image of its instances, each once, with the instances running
+  it;
 - each app's extra manifests, with the kind and name of each object they
   declare, which every instance deploys unless its effective configuration
   sets `extraManifests` to `false`;

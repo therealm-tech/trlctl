@@ -26,16 +26,20 @@ The presets write their pages around apps:
     file with more than 8 such keys folded; its plain manifests, those of its
     `manifests/` and the extra manifests of the app it deploys, as the
     objects they declare, by kind, with their name, file and level, or the
-    file that leaves the extra manifests out; the `README.md` of the levels
-    below the catalogue; its dependencies;
+    file that leaves the extra manifests out; its SBOM, with
+    [`--sbom`](#the-sbom); the `README.md` of the levels below the catalogue;
+    its dependencies;
   - for an app with several, a table of its instances, their version and the
     files set below the catalogue, then the catalogue level once, and its
     extra manifests with the instances that leave them out;
 - **an instance's page**, only for an app with several instances: the same as
   the page of an app with one, under a reminder of its app and its other
   instances;
-- **a cluster's page**: its `README.md`, its repositories and bootstrap, then
-  a table of the apps of each env, with what is set for this cluster and env;
+- **a cluster's page**: its `README.md`, its repositories, bootstrap and
+  [SBOM](#the-sbom), then a table of the apps of each env, with what is set
+  for this cluster and env;
+- **a cluster's SBOM page**, with `--sbom`: every chart and image the
+  cluster runs, each once, with the instances running it;
 - **an env's page**, only when there are several envs or the env is
   documented: its `README.md`, then its apps on every cluster;
 - **a page per document**: each page of the `docs/` directories, each
@@ -61,6 +65,33 @@ guide page of its own, `guide-2`, `guide-3` and so on. Two documentation files
 that would land on the same page, such as a `docs/upgrades.md` in two repo
 platforms, are an error rather than one overwriting the other. The [example layout](/example/) is
 the specification's worked example, rendered with the `starlight` preset.
+
+## The SBOM
+
+With `--sbom`, each instance's page also lists what it runs, from the
+inventory [`trlctl sbom`](/guides/sbom/) wrote:
+
+```sh
+trlctl sbom --out sbom
+trlctl docs render --out docs --sbom sbom
+```
+
+Its charts, the source's first, then its images, each with its version, the
+workloads running it, and the `app.yaml` that
+[declares it](/guides/sbom/#declare-what-it-cannot-see) when one does. An
+image given by digest shows the first 12 characters of it. Each cluster also
+gets an SBOM page, linked from its own, listing every chart and image it
+runs once, with the instances running it: the page to read when a
+vulnerability names an image.
+
+`docs render` stays offline: it reads the `<cluster>.cdx.json` files, it does
+not render the layout again. A cluster may be missing, as when each is
+[inventoried by a job of its own](/guides/sbom/#run-it): the pages of its
+instances say that it has no inventory. A cluster's document must hold all
+its instances and no other, though: one that lacks an instance, or holds
+one the cluster no longer has, is an error rather than a page showing what
+another state of the layout ran, so inventory a cluster again after changing
+it. With `--watch`, a change to the inventory renders the pages again too.
 
 ## Presets
 

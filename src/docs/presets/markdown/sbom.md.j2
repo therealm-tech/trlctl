@@ -1,0 +1,31 @@
+{% import "markdown/macros.j2" as m %}
+{% set inventory = cluster.sbom %}
+# {{ page.title }}
+
+Everything [{{ cluster.name }}]({{ link("cluster", cluster.name) }}) runs, from the inventory `trlctl sbom` wrote: {% set c = inventory.charts | length %}{% set i = inventory.images | length %}{{ c }} chart{{ "s" if c != 1 }} and {{ i }} image{{ "s" if i != 1 }}, each with the instances running it: their app, env and name.
+{% if inventory.charts %}
+
+## Charts
+
+| Chart | Version | Repository | App | Env | Instance |
+| --- | --- | --- | --- | --- | --- |
+{% for chart in inventory.charts %}
+{% for id in chart.instances %}
+{% set i = model.instances[id] %}
+| {% if loop.first %}`{{ m.cell(chart.name) }}`{% endif %} | {% if loop.first %}`{{ m.cell(chart.version) }}`{% endif %} | {% if loop.first %}{{ m.cell(chart.url) }}{% endif %} | [{{ i.app }}]({{ link("app", i.app) }}) | {{ i.env }} | [{{ i.instance }}]({{ link("instance", id) }}) |
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% if inventory.images %}
+
+## Images
+
+| Image | Version | App | Env | Instance |
+| --- | --- | --- | --- | --- |
+{% for image in inventory.images %}
+{% for id in image.instances %}
+{% set i = model.instances[id] %}
+| {% if loop.first %}`{{ m.cell(image.name) }}`{% endif %} | {% if loop.first %}{{ m.image_version(image) }}{% endif %} | [{{ i.app }}]({{ link("app", i.app) }}) | {{ i.env }} | [{{ i.instance }}]({{ link("instance", id) }}) |
+{% endfor %}
+{% endfor %}
+{% endif %}
