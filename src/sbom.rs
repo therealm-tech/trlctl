@@ -1,7 +1,9 @@
 //! `trlctl sbom`: the charts and container images each cluster deploys, as a
-//! `CycloneDX` document per cluster, read from what `render` renders.
+//! `CycloneDX` document per cluster, read from what `render` renders and from
+//! what each instance declares in `sbom`.
 
 pub mod cyclonedx;
+pub mod declared;
 pub mod image;
 pub mod workloads;
 
@@ -17,11 +19,13 @@ use self::cyclonedx::{
     Bom, Component, ComponentType, Dependency, ExternalReference, Hash, Metadata, Property,
     ReferenceType, Tools,
 };
+use self::declared::Declared;
 use self::image::Image;
 use crate::docs::model::{Export, Instance};
 use crate::output;
 use crate::render::Rendered;
 use crate::urls::to_https;
+use crate::validate::config::pointer_token;
 use crate::validate::unreadable;
 
 /// The `CycloneDX` document of each cluster, keyed by cluster name.
@@ -167,7 +171,18 @@ fn component(
             url: git_url(&source.repository),
         }),
     }
-    component.components.extend(images(id, rendered));
+    let effective: serde_yaml_ng::Value = serde_yaml_ng::to_value(&resolved.config.effective)?;
+    let declared = effective
+        .as_mapping()
+        .map(|effective| Declared::read(effective).0)
+        .unwrap_or_default();
+    let provenance = &resolved.config.provenance;
+    component
+        .components
+        .extend(declared_charts(id, &declared, provenance));
+    component
+        .components
+        .extend(images(id, rendered, &declared, provenance));
     Ok(component)
 }
 
@@ -176,18 +191,10 @@ fn component(
 fn chart(id: &str, resolved: &Instance, catalog: &Path) -> Result<Option<Component>> {
     let source = &resolved.source;
     let (name, version, reference) = if let Some(chart) = &source.chart {
-        let url = if source.repository.contains("://") {
-            source.repository.clone()
-        } else {
-            format!("oci://{}", source.repository)
-        };
         (
             chart.clone(),
             source.revision.clone(),
-            ExternalReference {
-                kind: ReferenceType::Distribution,
-                url,
-            },
+            distribution(&source.repository),
         )
     } else if source.held_by_catalog && source.kind.as_deref() == Some("helm") {
         let path = catalog
@@ -217,16 +224,77 @@ fn chart(id: &str, resolved: &Instance, catalog: &Path) -> Result<Option<Compone
     Ok(Some(component))
 }
 
+/// A chart repository or an OCI registry, written as in `app.yaml`, as the
+/// reference a chart is pulled from.
+fn distribution(repository: &str) -> ExternalReference {
+    let url = if repository.contains("://") {
+        repository.to_owned()
+    } else {
+        format!("oci://{repository}")
+    };
+    ExternalReference {
+        kind: ReferenceType::Distribution,
+        url,
+    }
+}
+
+/// The file of the level that sets the leaf at `pointer` of the effective
+/// configuration.
+fn declared_in(provenance: &BTreeMap<String, String>, pointer: &str) -> Property {
+    Property::new(
+        "trlctl:declared",
+        provenance.get(pointer).cloned().unwrap_or_default(),
+    )
+}
+
+/// One component per chart the instance declares, with the file declaring
+/// its version.
+fn declared_charts(
+    id: &str,
+    declared: &Declared,
+    provenance: &BTreeMap<String, String>,
+) -> Vec<Component> {
+    declared
+        .charts
+        .iter()
+        .map(|(name, chart)| {
+            let mut component = Component::new(ComponentType::Application, name);
+            component.bom_ref = Some(format!("{id}#chart:{name}"));
+            component.version = Some(chart.version.clone());
+            component.external_references.push(distribution(&chart.url));
+            component.properties = vec![
+                Property::new("trlctl:kind", "helm-chart"),
+                declared_in(
+                    provenance,
+                    &format!("/sbom/charts/{}/version", pointer_token(name)),
+                ),
+            ];
+            component
+        })
+        .collect()
+}
+
 #[derive(Deserialize)]
 struct ChartMetadata {
     name: String,
     version: String,
 }
 
-/// One component per image the instance's workloads run, with the workloads
-/// that run it.
-fn images(id: &str, rendered: &Rendered) -> Vec<Component> {
-    let mut used: BTreeMap<Image, BTreeSet<String>> = BTreeMap::new();
+#[derive(Default)]
+struct Use {
+    workloads: BTreeSet<String>,
+    declared_in: Option<Property>,
+}
+
+/// One component per image the instance's workloads run or the instance
+/// declares, with the workloads that run it and the file declaring it.
+fn images(
+    id: &str,
+    rendered: &Rendered,
+    declared: &Declared,
+    provenance: &BTreeMap<String, String>,
+) -> Vec<Component> {
+    let mut used: BTreeMap<Image, Use> = BTreeMap::new();
     for object in &rendered.objects {
         for reference in workloads::images(object) {
             let Some(image) = Image::parse(reference) else {
@@ -235,11 +303,18 @@ fn images(id: &str, rendered: &Rendered) -> Vec<Component> {
             };
             used.entry(image)
                 .or_default()
+                .workloads
                 .insert(format!("{}/{}", object.kind, object.name));
         }
     }
+    for (key, image) in &declared.images {
+        used.entry(image.clone()).or_default().declared_in = Some(declared_in(
+            provenance,
+            &format!("/sbom/images/{}", pointer_token(key)),
+        ));
+    }
     used.into_iter()
-        .map(|(image, workloads)| {
+        .map(|(image, used)| {
             let mut component = Component::new(ComponentType::Container, image.name());
             component.bom_ref = Some(format!("{id}#{image}"));
             component.version = image.tag.clone().or_else(|| image.digest.clone());
@@ -250,9 +325,11 @@ fn images(id: &str, rendered: &Rendered) -> Vec<Component> {
                 });
             }
             component.purl = image.purl();
-            component.properties = workloads
+            component.properties = used
+                .workloads
                 .into_iter()
                 .map(|workload| Property::new("trlctl:workload", workload))
+                .chain(used.declared_in)
                 .collect();
             component
         })

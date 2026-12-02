@@ -28,8 +28,8 @@ It implements the specification's core and its Argo CD binding, whose
   runs, so a pull request can be diffed, scanned and inventoried before it
   reaches a cluster;
 - `trlctl sbom` writes a CycloneDX inventory per cluster from those objects:
-  every instance with its chart and the container images its workloads run,
-  and the dependencies between instances;
+  every instance with its chart, the container images its workloads run and
+  those its `app.yaml` declares, and the dependencies between instances;
 - `trlctl docs export` prints the resolved layout as JSON, for documentation
   templates: every instance with its effective configuration, where each value
   comes from, the plain manifests it deploys, its dependencies, and the

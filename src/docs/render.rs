@@ -19,6 +19,7 @@ use super::forge::{Forge, Forges, cluster_forges, forges};
 use super::levels::levels;
 use super::model::Export;
 use crate::output::{self, unwritable};
+use crate::validate::config::pointer_token;
 use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir, relative, unreadable};
 
@@ -677,14 +678,9 @@ fn documented(documentation: Option<&Value>) -> bool {
 }
 
 fn instance_count(json: &Value, app: &str) -> usize {
-    json.pointer(&format!("/catalog/apps/{}/instances", escape(app)))
+    json.pointer(&format!("/catalog/apps/{}/instances", pointer_token(app)))
         .and_then(Value::as_array)
         .map_or(0, Vec::len)
-}
-
-/// `key` as a JSON Pointer token.
-fn escape(key: &str) -> String {
-    key.replace('~', "~0").replace('/', "~1")
 }
 
 /// The title of a place's page: the first heading of its first `README.md`
@@ -771,7 +767,7 @@ fn plan_pages(
         };
         let (cluster, env, app) = (field("cluster"), field("env"), field("app"));
         let role = json
-            .pointer(&format!("/platform/clusters/{}", escape(cluster)))
+            .pointer(&format!("/platform/clusters/{}", pointer_token(cluster)))
             .map_or(Role::Catalog, Role::of);
         let instances = format!("clusters/{cluster}/envs/{env}/apps/{app}");
         let dir = format!("{instances}/{}", field("instance"));

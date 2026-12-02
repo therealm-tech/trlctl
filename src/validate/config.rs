@@ -382,7 +382,7 @@ impl<L: Copy> Track for Recorder<'_, '_, L> {
 /// removes the key, and anything else replaces.
 fn merge(base: &mut Mapping, over: &Mapping, prefix: &str, track: &mut impl Track) {
     for (key, value) in over {
-        let pointer = format!("{prefix}/{}", pointer_token(key));
+        let pointer = format!("{prefix}/{}", pointer_token(&display(key)));
         if value.is_null() {
             base.remove(key);
             track.forget(&pointer);
@@ -406,8 +406,9 @@ fn merge(base: &mut Mapping, over: &Mapping, prefix: &str, track: &mut impl Trac
     }
 }
 
-fn pointer_token(key: &Value) -> String {
-    display(key).replace('~', "~0").replace('/', "~1")
+/// `key` as a JSON Pointer (RFC 6901) token.
+pub(crate) fn pointer_token(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
 }
 
 fn is_leaf(value: &Value) -> bool {
@@ -418,7 +419,11 @@ fn record(value: &Value, pointer: &str, track: &mut impl Track) {
     match value {
         Value::Mapping(mapping) if !mapping.is_empty() => {
             for (key, value) in mapping {
-                record(value, &format!("{pointer}/{}", pointer_token(key)), track);
+                record(
+                    value,
+                    &format!("{pointer}/{}", pointer_token(&display(key))),
+                    track,
+                );
             }
         }
         _ => track.set(pointer, value),
@@ -527,14 +532,14 @@ fn check_role(repo: &Mapping, role: &str, file: &str, out: &mut Findings) -> Opt
     })
 }
 
-fn display(key: &Value) -> String {
+pub(crate) fn display(key: &Value) -> String {
     key.as_str().map_or_else(
         || serde_yaml_ng::to_string(key).map_or_else(|_| "?".to_owned(), |s| s.trim().to_owned()),
         ToOwned::to_owned,
     )
 }
 
-pub(super) fn kind(value: &Value) -> &'static str {
+pub(crate) fn kind(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
         Value::Bool(_) => "a boolean",

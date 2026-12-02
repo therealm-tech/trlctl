@@ -16,13 +16,14 @@ use tracing::debug;
 
 use crate::git;
 use crate::names::is_valid_name;
+use crate::sbom::declared;
 use crate::urls::{
     is_chart_repository_url, is_git_url, same_repository, to_https, without_credentials,
 };
 use argocd::ARGOCD;
 use config::{
-    APP, ConfigLevel, Document, Loaded, STRING_FIELDS, check_non_empty_strings, cluster_repos,
-    config_level, effective, is_set, load,
+    APP, ConfigLevel, Document, History, Loaded, STRING_FIELDS, check_non_empty_strings,
+    cluster_repos, config_level, effective, is_set, load, pointer_token, resolve,
 };
 use dependencies::{Declared, Instance};
 use manifests::EXTRA_MANIFESTS;
@@ -410,6 +411,12 @@ fn check_env(level: &Levels, env_dir: &Path, out: &mut Findings) -> Result<()> {
             ];
             let argocd = effective(levels.iter().flatten().map(|(_, l)| &l.argocd));
             argocd::check_effective(&argocd, &file, out);
+            let resolution = resolve(levels.iter().enumerate().filter_map(|(rank, level)| {
+                level
+                    .as_ref()
+                    .map(|(path, l)| (path.as_str(), rank, &l.app))
+            }));
+            check_sbom_drift(&resolution.effective, &resolution.history, &file, out);
             let levels: Vec<(String, &ConfigLevel)> = levels
                 .into_iter()
                 .flatten()
@@ -486,6 +493,48 @@ fn check_intermediate_files(
     Ok(())
 }
 
+/// Warns about each `sbom` entry set at a less specific level than the
+/// source: a level that changes the source and keeps the entries below it
+/// inventories versions its source may not run. `rank` orders the levels.
+fn check_sbom_drift(effective: &Mapping, history: &History<usize>, file: &str, out: &mut Findings) {
+    let last = |pointer: &str| history.get(pointer).and_then(|steps| steps.last());
+    let Some((field, source)) = ["chart", "url", "path", "revision"]
+        .into_iter()
+        .filter_map(|field| Some((field, last(&format!("/{field}"))?)))
+        .max_by_key(|(_, step)| step.level)
+    else {
+        return;
+    };
+    let sbom = declared::Declared::read(effective).0;
+    let images = sbom.images.keys().map(|name| {
+        (
+            format!("sbom.images.{name}"),
+            format!("/sbom/images/{}", pointer_token(name)),
+        )
+    });
+    let charts = sbom.charts.keys().map(|name| {
+        (
+            format!("sbom.charts.{name}"),
+            format!("/sbom/charts/{}/version", pointer_token(name)),
+        )
+    });
+    for (entry, pointer) in images.chain(charts) {
+        if let Some(step) = last(&pointer)
+            && step.level < source.level
+        {
+            out.warn(
+                file,
+                Some("§8.6"),
+                format!(
+                    "effective configuration: `{field}` is set by `{}`, `{entry}` by the less \
+                     specific `{}`: check that the source still runs that version",
+                    source.file, step.file
+                ),
+            );
+        }
+    }
+}
+
 fn check_effective(
     catalog: &Path,
     app: &str,
@@ -493,6 +542,14 @@ fn check_effective(
     file: &str,
     out: &mut Findings,
 ) -> Result<()> {
+    // §8.6 places no requirement: what `sbom` leaves unread is no violation.
+    for reason in declared::Declared::read(effective).1 {
+        out.warn(
+            file,
+            Some("§8.6"),
+            format!("effective configuration: {reason}"),
+        );
+    }
     check_non_empty_strings(
         effective,
         &STRING_FIELDS,

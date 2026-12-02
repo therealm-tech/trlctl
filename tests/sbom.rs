@@ -263,6 +263,58 @@ fn inventories_the_images_and_the_dependency_graph_of_a_cluster() {
 }
 
 #[test]
+fn adds_the_charts_and_images_an_instance_declares() {
+    let layout = Layout::new();
+    layout.app(
+        "web",
+        "app:\n  path: apps/web/manifests\n  sbom:\n    images:\n      ghcr.io/org/web: \"1.0\"\n      ghcr.io/org/worker: \"1.0\"\n      ghcr.io/org/old: \"1\"\n    charts:\n      addon:\n        url: ghcr.io/org/charts\n        version: 1.0.0\n",
+        WEB,
+    );
+    layout.write(
+        "layout/clusters/c1/envs/dev/apps/web/default/app.yaml",
+        "app:\n  sbom:\n    images:\n      ghcr.io/org/worker: \"2.0\"\n      ghcr.io/org/old:\n",
+    );
+    layout.sbom("out").assert().success();
+    let document = layout.document("out/c1.cdx.json");
+
+    let web = component(&document, "c1/dev/web/default#ghcr.io/org/web:1.0");
+    assert_eq!(
+        web["properties"],
+        json!([
+            {"name": "trlctl:workload", "value": "Deployment/web"},
+            {"name": "trlctl:declared", "value": "apps/web/app.yaml"}
+        ])
+    );
+    let worker = component(&document, "c1/dev/web/default#ghcr.io/org/worker:2.0");
+    assert_eq!(worker["type"], "container");
+    assert_eq!(
+        worker["properties"],
+        json!([{
+            "name": "trlctl:declared",
+            "value": "clusters/c1/envs/dev/apps/web/default/app.yaml"
+        }])
+    );
+    let instance = component(&document, "c1/dev/web/default");
+    assert!(
+        !instance["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|image| image["name"] == "ghcr.io/org/old"),
+        "{instance:#}"
+    );
+    let addon = component(&document, "c1/dev/web/default#chart:addon");
+    assert_eq!(
+        (&addon["name"], &addon["version"]),
+        (&json!("addon"), &json!("1.0.0"))
+    );
+    assert_eq!(
+        addon["externalReferences"],
+        json!([{"type": "distribution", "url": "oci://ghcr.io/org/charts"}])
+    );
+}
+
+#[test]
 fn writes_the_same_documents_twice() {
     let layout = Layout::new();
     layout.app("db", "app:\n  path: apps/db/manifests\n", DB);
@@ -328,6 +380,11 @@ fn inventories_the_worked_example() {
         katib["components"].as_array().unwrap().len() > 1,
         "{katib:#}"
     );
+    let optuna = component(
+        &prod,
+        "prod-eu-1/prod/katib/default#ghcr.io/kubeflow/katib/suggestion-optuna:v0.19.0",
+    );
+    assert_eq!(optuna["properties"][0]["value"], "apps/katib/app.yaml");
 
     let nonprod = layout.document("out/nonprod-1.cdx.json");
     let dependency = nonprod["dependencies"]

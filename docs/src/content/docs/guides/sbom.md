@@ -73,7 +73,12 @@ Inside it, its own components:
   and `ephemeralContainers` of its Pods, Deployments, StatefulSets,
   DaemonSets, ReplicaSets, Jobs and CronJobs, `<id>#<reference>`, typed
   `container`, with a `trlctl:workload` property per workload running it, as
-  `<kind>/<name>`.
+  `<kind>/<name>`;
+- **the charts and images it declares** in `sbom` (see below): a chart as
+  `<id>#chart:<name>`, with a `distribution` reference, an image as any
+  other, each with a `trlctl:declared` property naming the `app.yaml` that
+  sets its version. An image both declared and run by a workload is one
+  component, with both properties.
 
 An image is named as the container runtime pulls it: `nginx` is
 `docker.io/library/nginx`, at version `latest`. Its version is its tag, else
@@ -85,10 +90,45 @@ The document's `dependencies` hold the instances' `dependencies` (layout
 specification §8.5): one entry per instance, listing the instances it depends
 on.
 
+## Declare what it cannot see
+
+An operator often runs images that no manifest names: Katib starts the
+suggestion images its KatibConfig lists, an operator installs a chart of its
+own. Declare them in the `sbom` of the app's `app.yaml` (layout specification
+§8.6), keyed by name:
+
+```yaml
+app:
+  path: apps/katib/manifests
+  sbom:
+    images:
+      ghcr.io/kubeflow/katib/suggestion-optuna: v0.19.0
+      ghcr.io/kubeflow/katib/file-metrics-collector: v0.19.0
+    charts:
+      cilium:
+        url: https://helm.cilium.io
+        version: "1.16.1"
+```
+
+An image's value is its tag, its digest (`sha256:…`), or both as
+`<tag>@<digest>`; a chart's `url` is written as in `app.yaml`'s own `url`.
+`sbom` merges across levels like the rest of `app.yaml`: a cluster or an
+instance that runs another version sets that one image again, and removes
+one with a null, without repeating the others. It changes nothing the
+instance deploys.
+
+A part of `sbom` that does not take this form is not read, which
+[`trlctl validate`](/guides/validate/) reports as a warning: a version YAML
+reads as a number, `1.10`, is the usual one, and is quoted. It also warns
+about an entry set at a less specific level than the source: a cluster that
+pins another chart version, or another `path`, while the images it declares
+still come from the catalogue, may list versions it does not run.
+
 ## What it does not see
 
 It is an inventory of what the layout deploys, not of what the images hold:
-scan an image with `trivy image` for that. Nor does it list:
+scan an image with `trivy image` for that. Nor does it list, unless `sbom`
+declares them:
 
 - the images named in a custom resource, which an operator pulls once it
   reads it;

@@ -181,7 +181,9 @@ they test.
   [`src/sbom/workloads.rs`](src/sbom/workloads.rs) reads the images of the
   pod spec of each workload kind,
   [`src/sbom/image.rs`](src/sbom/image.rs) parses an image reference as the
-  container runtime does, and
+  container runtime does,
+  [`src/sbom/declared.rs`](src/sbom/declared.rs) reads the charts and images
+  an effective `app.yaml` declares in `sbom` (§8.6), and
   [`src/sbom/cyclonedx.rs`](src/sbom/cyclonedx.rs) holds the part of the
   CycloneDX 1.6 format written.
 - **[`src/output.rs`](src/output.rs)** — the output directory `docs render`,
@@ -367,7 +369,10 @@ a component of its cluster's document, holding:
 - an image per distinct reference in the `initContainers`, `containers` and
   `ephemeralContainers` of the pod spec of its Pods, Deployments,
   StatefulSets, DaemonSets, ReplicaSets, Jobs and CronJobs, with the
-  workloads that run it.
+  workloads that run it;
+- the charts and images its effective configuration declares in `sbom`
+  (§8.6), each with the level file that sets its version. A declared image
+  the workloads also run is the same component, carrying both.
 
 The `dependencies` of the document are the instances' resolved
 `dependencies` of `docs export` (§8.5). `write` writes each document to
@@ -425,6 +430,15 @@ designate the same repository. A `repo.platform.url` that differs from
 `origin` is only a warning, because a fork or a mirror validates with its own
 `origin`. A `repo.platform.path` that differs from the layout root is an error:
 the path inside the repository is the same in every clone.
+
+**A malformed `sbom` is a warning.** §8.6 places no requirement on a
+repository: a part of `sbom` that does not take its form is not read, as an
+unknown key of `app` is not. `validate` names each such part, since what it
+declares would silently be missing from the inventory, but it fails no
+layout over it. For the same reason it warns about an entry set at a less
+specific level than `chart`, `url`, `path` or `revision`: the versions an
+operator runs usually follow its source's, and a level that changes one
+without the other is the likeliest way for an inventory to lie.
 
 **Offline, but for `render`.** `validate` and the `docs` commands read nothing
 but the two checkouts, so they are deterministic, need no credentials and run
@@ -636,8 +650,9 @@ path cannot tell apart from nesting; RFC 6901 escapes them.
 - **`render` reproduces Argo CD's defaults only**: Kustomize build options,
   Helm parameters, or a release name the reference chart's
   `application.helm.releaseName` sets, are not read.
-- **`sbom` sees only the images a workload's pod spec names**: an image a
-  custom resource names and an operator pulls, or one pulled at runtime, is
-  not listed, and an image given by tag has no digest.
+- **`sbom` sees only the images a workload's pod spec names, and those
+  declared in `sbom`**: an image a custom resource names and an operator
+  pulls, or one pulled at runtime, is listed only when an `app.yaml` declares
+  it, and an image given by tag has no digest.
 - **Kustomize remote bases are not cached**: `kustomize` fetches them on
   every run.
