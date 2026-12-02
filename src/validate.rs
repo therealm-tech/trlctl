@@ -16,6 +16,7 @@ use tracing::debug;
 
 use crate::git;
 use crate::names::is_valid_name;
+use crate::sbom::declared;
 use crate::urls::{
     is_chart_repository_url, is_git_url, same_repository, to_https, without_credentials,
 };
@@ -493,6 +494,14 @@ fn check_effective(
     file: &str,
     out: &mut Findings,
 ) -> Result<()> {
+    // §8.6 places no requirement: what `sbom` leaves unread is no violation.
+    for reason in declared::Declared::read(effective).1 {
+        out.warn(
+            file,
+            Some("§8.6"),
+            format!("effective configuration: {reason}"),
+        );
+    }
     check_non_empty_strings(
         effective,
         &STRING_FIELDS,

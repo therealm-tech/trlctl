@@ -1478,3 +1478,18 @@ fn reads_only_the_yaml_files_directly_in_a_plain_source() {
     example.write("apps/team-quotas/extra-manifests/quota.yaml", quota);
     assert_eq!(example.findings(), Vec::new());
 }
+
+#[test]
+fn warns_about_an_sbom_it_does_not_read() {
+    let example = Example::new();
+    example.write(
+        "clusters/prod-eu-1/envs/prod/apps/katib/default/app.yaml",
+        "app:\n  sbom:\n    images:\n      ghcr.io/kubeflow/katib/suggestion-optuna: 0.19\n",
+    );
+    example.assert_warning(
+        "clusters/prod-eu-1/envs/prod/apps/katib/default/app.yaml",
+        Some("§8.6"),
+        "`sbom.images.ghcr.io/kubeflow/katib/suggestion-optuna` is not read: it must be a string, \
+         found the number 0.19: quote it",
+    );
+}
