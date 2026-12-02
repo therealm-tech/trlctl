@@ -93,11 +93,19 @@ struct SbomArgs {
     #[command(flatten)]
     layout: LayoutArgs,
 
-    /// Directory to write `<cluster>.cdx.json` into; must be empty unless `--clean` is set
+    /// Cluster to inventory alone; every cluster when unset
+    ///
+    /// Only its `<cluster>.cdx.json` is written: the other files of the
+    /// output directory stay, so one run per cluster fills one directory.
+    #[arg(env = "TRLCTL_SBOM_CLUSTER")]
+    cluster: Option<String>,
+
+    /// Directory to write `<cluster>.cdx.json` into; must be empty unless `--clean` is set, or with a
+    /// cluster, must not hold its file
     #[arg(long, env = "TRLCTL_SBOM_OUT")]
     out: PathBuf,
 
-    /// Empty the output directory before writing into it
+    /// Empty the output directory before writing into it; with a cluster, replace its file only
     #[arg(long, env = "TRLCTL_SBOM_CLEAN", value_parser = BoolishValueParser::new())]
     clean: bool,
 
@@ -442,20 +450,32 @@ fn run_render(args: &ManifestsArgs) -> Result<ExitCode> {
 
 fn run_sbom(args: &SbomArgs) -> Result<ExitCode> {
     let (catalog, platform) = (&args.layout.catalog, &args.layout.platform);
+    let cluster = args.cluster.as_deref();
     // Fails before any fetch, which may take long.
-    trlctl::output::check(
-        &args.out,
-        &[catalog.as_path(), platform.as_path()],
-        args.clean,
-    )?;
+    sbom::check(&args.out, cluster, args.clean, catalog, platform)?;
     let cache = args.rendering.cache_dir()?;
     trlctl::output::check_cache(&cache, &args.out, catalog, platform)?;
     let options = args.rendering.options(&cache);
-    with_model(catalog, std::slice::from_ref(platform), |model| {
+    with_model(catalog, std::slice::from_ref(platform), |mut model| {
+        if let Some(cluster) = cluster {
+            if !model.platform.clusters.contains_key(cluster) {
+                bail!(
+                    "{cluster} is no cluster of the layout: no `clusters/{cluster}/cluster.yaml`"
+                );
+            }
+            model
+                .instances
+                .retain(|_, instance| instance.cluster == cluster);
+            if model.instances.is_empty() {
+                eprintln!("{cluster} has no instances: nothing to inventory");
+            }
+        }
         let rendered =
             manifests::render(&model, catalog, platform, &options, &manifests::Binaries)?;
         let documents = sbom::documents(&model, &rendered, catalog)?;
-        for file in sbom::write(&documents, &args.out, args.clean, catalog, platform)? {
+        for file in sbom::write(
+            &documents, &args.out, cluster, args.clean, catalog, platform,
+        )? {
             println!("{}", args.out.join(file).display());
         }
         Ok(())

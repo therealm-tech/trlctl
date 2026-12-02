@@ -1,5 +1,5 @@
 //! The output directory of a command that renders the layout into files:
-//! `docs render` and `render`.
+//! `docs render`, `render` and `sbom`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,6 +50,35 @@ pub fn check_cache(cache: &Path, out: &Path, catalog: &Path, platform: &Path) ->
 ///
 /// In those cases, and when `out` or the current directory cannot be read.
 pub fn check(out: &Path, roots: &[&Path], clean: bool) -> Result<()> {
+    check_location(out, roots)?;
+    if is_dir(out)? && !entries(out)?.is_empty() && !clean {
+        bail!(
+            "{} is not empty: pass --clean to empty it before rendering",
+            out.display()
+        );
+    }
+    Ok(())
+}
+
+/// Refuses an `out` as [`check`] does, but for one `file` of it: the other
+/// files of `out` are left alone, and `file` is refused unless `clean` is
+/// set, which replaces it.
+///
+/// # Errors
+///
+/// In those cases, and when `out` or the current directory cannot be read.
+pub fn check_file(out: &Path, roots: &[&Path], file: &str, clean: bool) -> Result<()> {
+    check_location(out, roots)?;
+    if out.join(file).exists() && !clean {
+        bail!(
+            "{} exists: pass --clean to replace it",
+            out.join(file).display()
+        );
+    }
+    Ok(())
+}
+
+fn check_location(out: &Path, roots: &[&Path]) -> Result<()> {
     let absolute_out = absolute(out)?;
     for root in roots {
         let root = absolute(root)?;
@@ -69,12 +98,6 @@ pub fn check(out: &Path, roots: &[&Path], clean: bool) -> Result<()> {
                 );
             }
         }
-    }
-    if is_dir(out)? && !entries(out)?.is_empty() && !clean {
-        bail!(
-            "{} is not empty: pass --clean to empty it before rendering",
-            out.display()
-        );
     }
     Ok(())
 }

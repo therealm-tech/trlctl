@@ -27,6 +27,19 @@ nothing when the layout has a violation: it lists the violations on stderr
 and exits with `1`. It prints every file it writes, and refuses a directory
 that is not empty unless `--clean` is set.
 
+Name a cluster to inventory it alone:
+
+```sh
+trlctl sbom prod-eu-1 --out sbom
+```
+
+It renders that cluster's instances only, and writes only its
+`prod-eu-1.cdx.json`: the other files of `sbom/` stay, so one job per
+cluster, each with the credentials its cluster's charts and images need,
+fills the same directory. It refuses a cluster the layout has not, and a
+`prod-eu-1.cdx.json` already there unless `--clean` is set, which then
+replaces that file alone.
+
 Find the instances running an image, here with `jq`:
 
 ```sh

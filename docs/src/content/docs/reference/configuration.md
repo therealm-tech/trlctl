@@ -64,8 +64,9 @@ its flag or variable, `trlctl init` fails.
 
 | Variable | Flag | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `TRLCTL_SBOM_OUT` | `--out` | yes | — | Directory to write `<cluster>.cdx.json` into; must be empty unless `--clean` is set |
-| `TRLCTL_SBOM_CLEAN` | `--clean` | no | `false` | Empty the output directory before writing into it |
+| `TRLCTL_SBOM_CLUSTER` | `<CLUSTER>` | no | every cluster | Cluster to inventory alone, writing only its `<cluster>.cdx.json` |
+| `TRLCTL_SBOM_OUT` | `--out` | yes | — | Directory to write `<cluster>.cdx.json` into; must be empty unless `--clean` is set, or with a cluster, must not hold its file |
+| `TRLCTL_SBOM_CLEAN` | `--clean` | no | `false` | Empty the output directory before writing into it; with a cluster, replace its file only |
 
 ## `docs render`
 
