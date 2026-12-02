@@ -21,6 +21,11 @@ sidebar:
 {% if cluster.bootstrap %}
 <tr><th>Bootstrap</th><td><a href="{{ cluster.bootstrap | href }}">{{ cluster.bootstrap.title or "BOOTSTRAP.md" }}</a></td></tr>
 {% endif %}
+{% if cluster.sbom %}
+<tr><th>SBOM</th><td><a href="{{ link("sbom", cluster.name) }}">{% set c = cluster.sbom.charts | length %}{% set i = cluster.sbom.images | length %}{{ c }} chart{{ "s" if c != 1 }}, {{ i }} image{{ "s" if i != 1 }}</a></td></tr>
+{% elif model.inventoriedClusters is not none %}
+<tr><th>SBOM</th><td><span class="tl-muted">No inventory: run <code>trlctl sbom {{ cluster.name }}</code></span></td></tr>
+{% endif %}
 </tbody>
 </table>
 {{ m.documents(cluster.documentation) }}

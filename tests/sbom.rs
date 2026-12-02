@@ -647,6 +647,58 @@ fn docs_render_shows_a_cluster_without_inventory_as_such() {
         c2.contains("No inventory of c2: run `trlctl sbom c2` to list what it runs."),
         "{c2}"
     );
+    assert!(!layout.path("md/clusters/c2/sbom").exists());
+    let cluster = layout.read("md/clusters/c2/index.md");
+    assert!(
+        cluster.contains("| SBOM | No inventory: run `trlctl sbom c2` |"),
+        "{cluster}"
+    );
+}
+
+#[test]
+fn docs_render_writes_the_sbom_page_of_each_inventoried_cluster() {
+    let layout = inventoried();
+    let output = layout.docs(&["export"], "out").output().unwrap();
+    let model: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let sbom = &model["platform"]["clusters"]["c1"]["sbom"];
+    assert_eq!(
+        sbom["images"][1],
+        json!({
+            "name": "docker.io/library/postgres",
+            "tag": "17",
+            "digest": null,
+            "instances": ["c1/dev/db/default"]
+        }),
+        "{sbom:#}"
+    );
+
+    layout
+        .docs(&["render", "--out", "md"], "out")
+        .assert()
+        .success();
+    let page = layout.read("md/clusters/c1/sbom/index.md");
+    assert!(page.contains("1 chart and 5 images"), "{page}");
+    assert!(
+        page.contains("| `addon` | `1.0.0` | oci://ghcr.io/org/charts | [web (dev)](../../../catalog/apps/web/index.md) |"),
+        "{page}"
+    );
+    assert!(
+        page.contains("| `docker.io/library/postgres` | `17` | [db (dev)](../../../catalog/apps/db/index.md) |"),
+        "{page}"
+    );
+    let cluster = layout.read("md/clusters/c1/index.md");
+    assert!(
+        cluster.contains("| SBOM | [1 chart, 5 images](sbom/index.md) |"),
+        "{cluster}"
+    );
+
+    layout
+        .docs(&["render", "--preset", "starlight", "--out", "site"], "out")
+        .assert()
+        .success();
+    let page = layout.read("site/clusters/c1/sbom/index.md");
+    assert!(page.starts_with("---\ntitle: \"SBOM of c1\""), "{page}");
+    assert!(page.contains("<table class=\"tl-sbom\">"), "{page}");
 }
 
 #[test]

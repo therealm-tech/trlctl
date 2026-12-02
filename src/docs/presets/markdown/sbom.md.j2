@@ -1,0 +1,25 @@
+{% import "markdown/macros.j2" as m %}
+{% set inventory = cluster.sbom %}
+# {{ page.title }}
+
+Everything [{{ cluster.name }}]({{ link("cluster", cluster.name) }}) runs, from the inventory `trlctl sbom` wrote: {% set c = inventory.charts | length %}{% set i = inventory.images | length %}{{ c }} chart{{ "s" if c != 1 }} and {{ i }} image{{ "s" if i != 1 }}, each with the instances running it.
+{% if inventory.charts %}
+
+## Charts
+
+| Chart | Version | Repository | Instances |
+| --- | --- | --- | --- |
+{% for chart in inventory.charts %}
+| `{{ m.cell(chart.name) }}` | `{{ m.cell(chart.version) }}` | {{ m.cell(chart.url) }} | {{ m.instance_links(chart.instances, model.instances) }} |
+{% endfor %}
+{% endif %}
+{% if inventory.images %}
+
+## Images
+
+| Image | Version | Instances |
+| --- | --- | --- |
+{% for image in inventory.images %}
+| `{{ m.cell(image.name) }}` | {{ m.image_version(image) }} | {{ m.instance_links(image.instances, model.instances) }} |
+{% endfor %}
+{% endif %}

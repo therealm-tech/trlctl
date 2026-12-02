@@ -10,7 +10,10 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use tracing::debug;
 
-use super::model::{Export, Instance, Inventory, InventoryChart, InventoryImage, LevelFile};
+use super::model::{
+    ClusterChart, ClusterImage, ClusterInventory, Export, Instance, Inventory, InventoryChart,
+    InventoryImage, LevelFile,
+};
 use crate::sbom::image::Image;
 use crate::validate::unreadable;
 
@@ -126,8 +129,65 @@ pub fn attach(model: &mut Export, dir: &Path) -> Result<()> {
             instance.sbom = Some(inventory);
         }
     }
+    for cluster in &covered {
+        let summary = summary(model, cluster);
+        if let Some(entry) = model.platform.clusters.get_mut(cluster) {
+            entry.sbom = Some(summary);
+        }
+    }
     model.inventoried_clusters = Some(covered);
     Ok(())
+}
+
+/// An image by name, tag and digest.
+type ImageKey<'a> = (&'a str, Option<&'a str>, Option<&'a str>);
+
+/// Every chart and image the instances of `cluster` run, each once.
+fn summary(model: &Export, cluster: &str) -> ClusterInventory {
+    let mut charts: BTreeMap<(&str, &str, &str), BTreeSet<&str>> = BTreeMap::new();
+    let mut images: BTreeMap<ImageKey, BTreeSet<&str>> = BTreeMap::new();
+    for (id, instance) in &model.instances {
+        let Some(inventory) = instance
+            .sbom
+            .as_ref()
+            .filter(|_| instance.cluster == cluster)
+        else {
+            continue;
+        };
+        for chart in &inventory.charts {
+            charts
+                .entry((&chart.name, &chart.version, &chart.url))
+                .or_default()
+                .insert(id);
+        }
+        for image in &inventory.images {
+            images
+                .entry((&image.name, image.tag.as_deref(), image.digest.as_deref()))
+                .or_default()
+                .insert(id);
+        }
+    }
+    let ids = |instances: BTreeSet<&str>| instances.into_iter().map(str::to_owned).collect();
+    ClusterInventory {
+        charts: charts
+            .into_iter()
+            .map(|((name, version, url), instances)| ClusterChart {
+                name: name.to_owned(),
+                version: version.to_owned(),
+                url: url.to_owned(),
+                instances: ids(instances),
+            })
+            .collect(),
+        images: images
+            .into_iter()
+            .map(|((name, tag, digest), instances)| ClusterImage {
+                name: name.to_owned(),
+                tag: tag.map(str::to_owned),
+                digest: digest.map(str::to_owned),
+                instances: ids(instances),
+            })
+            .collect(),
+    }
 }
 
 fn stale(file: &Path, what: &str) -> String {

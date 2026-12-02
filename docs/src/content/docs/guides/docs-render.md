@@ -35,8 +35,11 @@ The presets write their pages around apps:
 - **an instance's page**, only for an app with several instances: the same as
   the page of an app with one, under a reminder of its app and its other
   instances;
-- **a cluster's page**: its `README.md`, its repositories and bootstrap, then
-  a table of the apps of each env, with what is set for this cluster and env;
+- **a cluster's page**: its `README.md`, its repositories, bootstrap and
+  [SBOM](#the-sbom), then a table of the apps of each env, with what is set
+  for this cluster and env;
+- **a cluster's SBOM page**, with `--sbom`: every chart and image the
+  cluster runs, each once, with the instances running it;
 - **an env's page**, only when there are several envs or the env is
   documented: its `README.md`, then its apps on every cluster;
 - **a page per document**: each page of the `docs/` directories, each
@@ -76,7 +79,10 @@ trlctl docs render --out docs --sbom sbom
 Its charts, the source's first, then its images, each with its version, the
 workloads running it, and the `app.yaml` that
 [declares it](/guides/sbom/#declare-what-it-cannot-see) when one does. An
-image given by digest shows the first 12 characters of it.
+image given by digest shows the first 12 characters of it. Each cluster also
+gets an SBOM page, linked from its own, listing every chart and image it
+runs once, with the instances running it: the page to read when a
+vulnerability names an image.
 
 `docs render` stays offline: it reads the `<cluster>.cdx.json` files, it does
 not render the layout again. A cluster may be missing, as when each is

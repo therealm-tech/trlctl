@@ -24,7 +24,7 @@ use crate::validate::source::normalise;
 use crate::validate::{entries, is_dir, relative, unreadable};
 
 /// The page kinds a template set may define, as `<kind>.<extension>.j2`.
-const KINDS: [&str; 6] = ["index", "app", "env", "cluster", "instance", "doc"];
+const KINDS: [&str; 7] = ["index", "app", "env", "cluster", "instance", "sbom", "doc"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Preset {
@@ -292,12 +292,14 @@ fn preset_sources(preset: Preset) -> Sources {
         "markdown/env.md.j2",
         "markdown/cluster.md.j2",
         "markdown/instance.md.j2",
+        "markdown/sbom.md.j2",
         "markdown/macros.j2",
         "starlight/index.md.j2",
         "starlight/app.md.j2",
         "starlight/env.md.j2",
         "starlight/cluster.md.j2",
         "starlight/instance.md.j2",
+        "starlight/sbom.md.j2",
         "starlight/doc.md.j2",
         "starlight/macros.j2",
     ];
@@ -758,6 +760,7 @@ fn plan_pages(
             );
         }
     }
+    plan_sbom_pages(&mut planner, json);
     for (id, instance) in object_entries(json, "/instances") {
         let field = |key: &str| {
             instance
@@ -817,6 +820,23 @@ fn doc_pages(json: &Value) -> Vec<Page> {
             }
         })
         .collect()
+}
+
+/// The SBOM page of each cluster the inventory holds.
+fn plan_sbom_pages(planner: &mut Planner, json: &Value) {
+    for (name, cluster) in object_entries(json, "/platform/clusters") {
+        if cluster.get("sbom").is_none_or(Value::is_null) {
+            continue;
+        }
+        planner.add(
+            "sbom",
+            &name,
+            &format!("clusters/{name}/sbom"),
+            Vec::new(),
+            format!("SBOM of {name}"),
+            Some(("cluster", named(&cluster, "name", &name))),
+        );
+    }
 }
 
 fn object_entries(json: &Value, pointer: &str) -> Vec<(String, Value)> {

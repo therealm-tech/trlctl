@@ -91,6 +91,43 @@ pub struct Cluster {
     pub bootstrap: Option<Document>,
     pub repo: Repos,
     pub envs: BTreeMap<String, ClusterEnv>,
+    /// What its instances run, from the inventory `trlctl sbom` wrote; `null`
+    /// unless the inventory holds the cluster.
+    pub sbom: Option<ClusterInventory>,
+}
+
+/// The charts and images of a cluster's inventory, each once, with the
+/// instances running it.
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterInventory {
+    /// By name, version and URL.
+    pub charts: Vec<ClusterChart>,
+    /// By name, tag and digest.
+    pub images: Vec<ClusterImage>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterChart {
+    pub name: String,
+    pub version: String,
+    pub url: String,
+    /// The ids of the instances deploying it.
+    pub instances: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterImage {
+    pub name: String,
+    pub tag: Option<String>,
+    pub digest: Option<String>,
+    /// The ids of the instances running it.
+    pub instances: Vec<String>,
 }
 
 /// An env as one cluster runs it.

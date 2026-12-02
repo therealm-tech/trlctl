@@ -150,6 +150,14 @@ Keys set at more than one level: the value that wins, then the ones it overrides
 {#- A digest as `<algorithm>:` and the first 12 characters of its value. -#}
 {% macro short_digest(digest) %}{% set parts = digest | split(":") | list %}{{ parts[0] }}:{{ parts[1][:12] }}{% endmacro %}
 
+{#- An inventoried image's tag and short digest. -#}
+{% macro image_version(image) %}{% if image.tag %}`{{ cell(image.tag) }}`{% endif %}{% if image.tag and image.digest %} {% endif %}{% if image.digest %}`{{ short_digest(image.digest) }}`{% endif %}{% endmacro %}
+
+{#- Links to the instances `ids` of one cluster: app, name unless `default`, env. -#}
+{% macro instance_links(ids, instances) -%}
+{% for id in ids %}{% set i = instances[id] %}[{{ i.app }}{% if i.instance != "default" %} · {{ i.instance }}{% endif %} ({{ i.env }})]({{ link("instance", id) }}){% if not loop.last %}, {% endif %}{% endfor %}
+{%- endmacro %}
+
 {#- The level file declaring an inventoried chart or image, or `—`. -#}
 {% macro declared_in(instance, all, file) -%}
 {% if file %}{% set level = all | selectattr("level", "eq", file.level) | first %}{{ source(instance.cluster, level.role, file.path, basename(file.path)) }} ({{ level.name }}){% else %}—{% endif %}
@@ -172,7 +180,7 @@ Keys set at more than one level: the value that wins, then the ones it overrides
 | Image | Version | Run by | Declared in |
 | --- | --- | --- | --- |
 {% for image in instance.sbom.images %}
-| `{{ cell(image.name) }}` | {% if image.tag %}`{{ cell(image.tag) }}`{% endif %}{% if image.tag and image.digest %} {% endif %}{% if image.digest %}`{{ short_digest(image.digest) }}`{% endif %} | {{ image.workloads | map("string") | join(", ") | replace("|", "\\|") or "—" }} | {{ declared_in(instance, all, image.declaredIn) }} |
+| `{{ cell(image.name) }}` | {{ image_version(image) }} | {{ image.workloads | map("string") | join(", ") | replace("|", "\\|") or "—" }} | {{ declared_in(instance, all, image.declaredIn) }} |
 {% endfor %}
 {% endif %}
 {% if not instance.sbom.charts and not instance.sbom.images %}

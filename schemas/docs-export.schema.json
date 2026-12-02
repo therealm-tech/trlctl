@@ -144,6 +144,17 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "sbom": {
+          "description": "What its instances run, from the inventory `trlctl sbom` wrote; `null`\nunless the inventory holds the cluster.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClusterInventory"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -151,6 +162,33 @@
         "documentation",
         "repo",
         "envs"
+      ]
+    },
+    "ClusterChart": {
+      "type": "object",
+      "properties": {
+        "instances": {
+          "description": "The ids of the instances deploying it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "url",
+        "instances"
       ]
     },
     "ClusterEnv": {
@@ -170,6 +208,61 @@
       "required": [
         "documentation",
         "instances"
+      ]
+    },
+    "ClusterImage": {
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instances": {
+          "description": "The ids of the instances running it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "instances"
+      ]
+    },
+    "ClusterInventory": {
+      "description": "The charts and images of a cluster's inventory, each once, with the\ninstances running it.",
+      "type": "object",
+      "properties": {
+        "charts": {
+          "description": "By name, version and URL.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClusterChart"
+          }
+        },
+        "images": {
+          "description": "By name, tag and digest.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClusterImage"
+          }
+        }
+      },
+      "required": [
+        "charts",
+        "images"
       ]
     },
     "DependencyGraph": {

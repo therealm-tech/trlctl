@@ -15,6 +15,11 @@
 {% if cluster.bootstrap %}
 | Bootstrap | [{{ cluster.bootstrap.title or "BOOTSTRAP.md" }}]({{ cluster.bootstrap | href }}) |
 {% endif %}
+{% if cluster.sbom %}
+| SBOM | [{% set c = cluster.sbom.charts | length %}{% set i = cluster.sbom.images | length %}{{ c }} chart{{ "s" if c != 1 }}, {{ i }} image{{ "s" if i != 1 }}]({{ link("sbom", cluster.name) }}) |
+{% elif model.inventoriedClusters is not none %}
+| SBOM | No inventory: run `trlctl sbom {{ cluster.name }}` |
+{% endif %}
 {{ m.documents(cluster.documentation) }}
 {% for env_name, env in cluster.envs | items %}
 

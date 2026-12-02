@@ -180,6 +180,17 @@
 {#- A digest as `<algorithm>:` and the first 12 characters of its value. -#}
 {% macro short_digest(digest) %}{% set parts = digest | split(":") | list %}{{ parts[0] }}:{{ parts[1][:12] }}{% endmacro %}
 
+{#- An inventoried image's tag and short digest, one per line. -#}
+{% macro image_version(image) -%}
+<span class="tl-lines">{% if image.tag %}<code>{{ esc(image.tag) }}</code>{% endif %}{% if image.digest %}<code title="{{ esc(image.digest) }}">{{ esc(short_digest(image.digest)) }}</code>{% endif %}</span>
+{%- endmacro %}
+
+{#- Links to the instances `ids` of one cluster, one per line: app, name
+    unless `default`, env. -#}
+{% macro instance_links(ids, instances) -%}
+<span class="tl-lines">{% for id in ids %}{% set i = instances[id] %}<a href="{{ link("instance", id) }}">{{ esc(i.app) }}{% if i.instance != "default" %} · {{ esc(i.instance) }}{% endif %} <span class="tl-muted">{{ esc(i.env) }}</span></a>{% endfor %}</span>
+{%- endmacro %}
+
 {#- The level file declaring an inventoried chart or image, with its level's
     chip, or `—`. -#}
 {% macro declared_in(instance, all, file) -%}
@@ -207,7 +218,7 @@
 <thead><tr><th>Image</th><th>Version</th><th>Run by</th><th>Declared in</th></tr></thead>
 <tbody>
 {% for image in instance.sbom.images %}
-<tr><td class="tl-name"><code title="{{ esc(image.name) }}" tabindex="0">{{ esc(image.name) }}</code></td><td><span class="tl-lines">{% if image.tag %}<code>{{ esc(image.tag) }}</code>{% endif %}{% if image.digest %}<code title="{{ esc(image.digest) }}">{{ esc(short_digest(image.digest)) }}</code>{% endif %}</span></td><td>{% if image.workloads %}<span class="tl-lines">{% for workload in image.workloads %}<span>{{ esc(workload) }}</span>{% endfor %}</span>{% else %}<span class="tl-muted">—</span>{% endif %}</td><td>{{ declared_in(instance, all, image.declaredIn) }}</td></tr>
+<tr><td class="tl-name"><code title="{{ esc(image.name) }}" tabindex="0">{{ esc(image.name) }}</code></td><td>{{ image_version(image) }}</td><td>{% if image.workloads %}<span class="tl-lines">{% for workload in image.workloads %}<span>{{ esc(workload) }}</span>{% endfor %}</span>{% else %}<span class="tl-muted">—</span>{% endif %}</td><td>{{ declared_in(instance, all, image.declaredIn) }}</td></tr>
 {% endfor %}
 </tbody>
 </table>

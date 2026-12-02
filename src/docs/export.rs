@@ -232,6 +232,7 @@ impl Walk<'_> {
             bootstrap: document(platform, &at.dir.join("BOOTSTRAP.md"))?,
             repo: repos,
             envs,
+            sbom: None,
         })
     }
 
