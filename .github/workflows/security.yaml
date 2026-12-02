@@ -33,7 +33,7 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
-          version: v0.76.1
+          version: v0.76.2
           cache: true
           exit-code: 1
           severity: HIGH,CRITICAL
@@ -44,7 +44,7 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
-          version: v0.76.1
+          version: v0.76.2
           cache: true
           format: sarif
           output: trivy-fs.sarif
@@ -52,7 +52,7 @@ jobs:
         if: >-
           always() && (github.event_name != 'pull_request'
           || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
