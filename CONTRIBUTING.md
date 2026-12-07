@@ -102,6 +102,11 @@ rendering the fixture in `tests/manifests.rs` and `tests/sbom.rs` pulls the
 `argo-cd` chart from ghcr.io and the Kustomize remote base of `katib` from
 GitHub.
 
+CI runs the suite on Linux, and on Windows on `main` only, like the macOS
+builds. On Windows, `tests/release.rs` and the tests of unreadable files and
+directories are compiled out (`#[cfg(unix)]`): the first runs a Bash script,
+the others need Unix permissions.
+
 The suite with its line and region coverage, and the
 [documentation site's](#writing-the-documentation) tests with theirs, which
 prints both summaries and writes the HTML report to `target/llvm-cov/html/`
@@ -239,15 +244,16 @@ request and say why. CI runs the same hooks.
 
 | Workflow | Purpose | Reproduce locally |
 | --- | --- | --- |
-| [`quality`](.github/workflows/quality.yaml) | Quality gate: the pre-commit hooks, the tests, the crate as crates.io receives it, and the documentation site's tests | `task lint`, `task test`, `task package`, `task docs:test` |
+| [`quality`](.github/workflows/quality.yaml) | Quality gate: the pre-commit hooks, the tests on Linux, and on Windows on `main` only, the crate as crates.io receives it, and the documentation site's tests | `task lint`, `task test`, `task package`, `task docs:test` |
 | [`coverage`](.github/workflows/coverage.yaml) | Test coverage report: the summary on the run's page, the HTML report as its `coverage-html` artifact | `task coverage` |
 | [`security`](.github/workflows/security.yaml) | `trivy fs` on the lockfiles: fails on fixable `HIGH`/`CRITICAL` vulnerabilities, reports every finding to code scanning | `trivy fs --severity HIGH,CRITICAL --ignore-unfixed .` |
-| [`build`](.github/workflows/build.yaml) | The four release archives on native runners, and the Homebrew formula checked with `brew style`; a pull request builds the `x86_64-unknown-linux-musl` archive only and skips the formula, which needs all four | `task build` builds the host's target only; the other targets and `brew style` run in CI |
+| [`build`](.github/workflows/build.yaml) | The six release archives on native runners, `.tar.gz` for macOS and Linux, `.zip` for Windows, and the Homebrew formula from the four macOS and Linux ones, checked with `brew style`; a pull request builds the `x86_64-unknown-linux-musl` archive only and skips the formula | `task build` builds the host's target only; the other targets and `brew style` run in CI |
 | [`release`](.github/workflows/release.yaml) | Publishes a release, see [Releasing](#releasing) | none: it publishes |
 | [`docs`](.github/workflows/docs.yaml) | Builds every version of the documentation site, with its link validation; deploys it to GitHub Pages from `main` | `task docs` |
 | [`scorecard`](.github/workflows/scorecard.yaml) | Grades the repository's supply-chain practices with OpenSSF Scorecard, publishes the score behind the README badge and reports the findings to code scanning | none: it grades the repository on GitHub |
 
-The jobs of `quality` and `security` are required to merge into `main`.
+The jobs of `quality` and `security` are required to merge into `main`, except
+`test-windows`, which a pull request skips.
 `security` also runs daily, so it can go red on `main` when a new CVE lands
 with no change of yours. `build` only runs when the code, the toolchain, the
 packaging or the workflow changes, and `docs` when the site, the template

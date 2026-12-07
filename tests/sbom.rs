@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 mod common;
-use common::{copy_dir, trlctl};
+use common::{copy_dir, slashed, trlctl};
 
 const CLUSTER: &str = "repo:\n  catalog:\n    url: https://git.example.com/org/gitops.git\n    revision: main\n  platform:\n    url: https://git.example.com/org/gitops.git\n    revision: main\n";
 
@@ -224,7 +224,7 @@ fn inventories_the_images_and_the_dependency_graph_of_a_cluster() {
         .sbom("out")
         .assert()
         .success()
-        .stdout(contains("out/c1.cdx.json"));
+        .stdout(slashed(contains("out/c1.cdx.json")));
     let document = layout.document("out/c1.cdx.json");
 
     assert_eq!(document["metadata"]["component"]["name"], "c1");
@@ -434,13 +434,13 @@ fn inventories_one_cluster_beside_the_others() {
         .arg("c1")
         .assert()
         .success()
-        .stdout("out/c1.cdx.json\n");
+        .stdout(slashed(predicates::str::diff("out/c1.cdx.json\n")));
     layout
         .sbom("out")
         .arg("c2")
         .assert()
         .success()
-        .stdout("out/c2.cdx.json\n");
+        .stdout(slashed(predicates::str::diff("out/c2.cdx.json\n")));
 
     let c2 = layout.document("out/c2.cdx.json");
     let instances: Vec<&Value> = c2["components"]

@@ -9,7 +9,7 @@ use predicates::str::contains;
 use tempfile::TempDir;
 
 mod common;
-use common::{copy_dir, trlctl};
+use common::{copy_dir, slashed, trlctl};
 
 /// Every file under `dir`, by path relative to it, with its content.
 fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -104,7 +104,7 @@ impl Layout {
     fn rendered(&self, out: &str) -> Vec<String> {
         tree(&self.path(out))
             .into_keys()
-            .map(|path| path.to_string_lossy().into_owned())
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
             .collect()
     }
 }
@@ -114,9 +114,13 @@ impl Layout {
 #[test]
 fn renders_the_worked_example_twice_byte_for_byte() {
     let layout = Layout::example();
-    layout.render("out").assert().success().stdout(contains(
-        "out/prod-eu-1/prod/whoami/default/Deployment.apps_whoami.yaml",
-    ));
+    layout
+        .render("out")
+        .assert()
+        .success()
+        .stdout(slashed(contains(
+            "out/prod-eu-1/prod/whoami/default/Deployment.apps_whoami.yaml",
+        )));
     layout.render("again").assert().success();
     assert_eq!(tree(&layout.path("out")), tree(&layout.path("again")));
 

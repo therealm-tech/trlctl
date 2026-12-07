@@ -172,13 +172,11 @@ fn write(path: &Path, content: &str) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
     use mockall::predicate::eq;
 
-    use super::{MockPrompt, Options, Scope, cluster_yaml, keep_file, repository_urls, run};
+    use super::{MockPrompt, Options, Scope, cluster_yaml, repository_urls, run};
 
     const CATALOG: &str = "https://git.example.com/catalog.git";
     const PLATFORM: &str = "https://git.example.com/platform.git";
@@ -248,8 +246,14 @@ mod tests {
         assert_eq!(urls, (CATALOG.to_owned(), CATALOG.to_owned()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn names_the_directory_it_cannot_read() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        use super::keep_file;
+
         let dir = tempfile::tempdir().unwrap();
         let set_mode = |mode| {
             fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode)).unwrap();

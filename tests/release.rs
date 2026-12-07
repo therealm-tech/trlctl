@@ -1,5 +1,6 @@
 //! `scripts/release.sh` against the real compatibility matrix and `src/lib.rs`,
 //! in a throwaway repository with a local `origin`.
+#![cfg(unix)]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

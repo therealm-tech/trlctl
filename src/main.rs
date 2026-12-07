@@ -728,7 +728,13 @@ impl Plan {
 /// every change to the layout until Ctrl-C or until Astro exits.
 fn run_docs_serve(args: &ServeArgs) -> Result<ExitCode> {
     let plan = Plan::for_site(&args.dir, true, args.inventory.sbom.clone())?;
-    let astro = args.dir.join("node_modules/.bin/astro");
+    // npm installs a `.cmd` shim on Windows; the extensionless file beside it
+    // is a shell script Windows cannot start.
+    let astro = args.dir.join(if cfg!(windows) {
+        "node_modules/.bin/astro.cmd"
+    } else {
+        "node_modules/.bin/astro"
+    });
     if !astro.exists() {
         bail!(
             "{} has no dependencies installed: run `npm ci` in it first",
@@ -780,18 +786,21 @@ fn run_docs_serve(args: &ServeArgs) -> Result<ExitCode> {
 }
 
 /// Asks `child` to stop with `SIGTERM`, and kills it if it has not within
-/// five seconds.
+/// five seconds; on Windows, which has no `SIGTERM`, kills it at once.
 fn stop(child: &mut std::process::Child) -> Result<std::process::ExitStatus> {
-    // std only sends SIGKILL, and this crate forbids the unsafe a direct
-    // kill(2) needs: `kill` gives Astro the chance to close its server.
-    let _ = std::process::Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status();
-    for _ in 0..50 {
-        if let Some(status) = child.try_wait()? {
-            return Ok(status);
+    #[cfg(unix)]
+    {
+        // std only sends SIGKILL, and this crate forbids the unsafe a direct
+        // kill(2) needs: `kill` gives Astro the chance to close its server.
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status();
+        for _ in 0..50 {
+            if let Some(status) = child.try_wait()? {
+                return Ok(status);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
     }
     child.kill()?;
     Ok(child.wait()?)

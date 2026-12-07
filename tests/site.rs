@@ -4,7 +4,7 @@ use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::str::contains;
 
 mod common;
-use common::copy_dir;
+use common::{copy_dir, slashed};
 
 #[test]
 fn creates_a_site_that_renders_the_layout_around_it() {
@@ -16,7 +16,7 @@ fn creates_a_site_that_renders_the_layout_around_it() {
         .args(["docs", "site", "docs/site", "--title", "Platform \"docs\""])
         .assert()
         .success()
-        .stdout(contains("docs/site/package-lock.json"))
+        .stdout(slashed(contains("docs/site/package-lock.json")))
         .stderr(contains("npm ci && trlctl docs serve"));
     let site = layout.join("docs/site");
     let package = fs::read_to_string(site.join("package.json")).unwrap();
@@ -179,7 +179,9 @@ fn upgrades_the_files_trlctl_owns_in_a_site_an_older_release_created() {
         .args(["docs", "site", "--upgrade", "site"])
         .assert()
         .success()
-        .stdout("site/src/layout.css\nsite/src/sidebar.mjs\n")
+        .stdout(slashed(predicates::str::diff(
+            "site/src/layout.css\nsite/src/sidebar.mjs\n",
+        )))
         .stderr(contains(
             "note: package.json, astro.config.mjs differ from what trlctl",
         ));
