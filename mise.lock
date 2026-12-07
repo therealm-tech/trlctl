@@ -43,6 +43,12 @@ url = "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-
 url_api = "https://api.github.com/repos/taiki-e/cargo-llvm-cov/releases/assets/772450883"
 provenance = "github-attestations"
 
+[tools."aqua:taiki-e/cargo-llvm-cov"."platforms.windows-arm64"]
+checksum = "sha256:5525084e4f6a4fa771c1055e6d260a7cee40939f0f624265e92c16bffb777956"
+url = "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/taiki-e/cargo-llvm-cov/releases/assets/772457132"
+provenance = "github-attestations"
+
 [tools."aqua:taiki-e/cargo-llvm-cov"."platforms.windows-x64"]
 checksum = "sha256:5525084e4f6a4fa771c1055e6d260a7cee40939f0f624265e92c16bffb777956"
 url = "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-x86_64-pc-windows-msvc.tar.gz"
@@ -95,6 +101,12 @@ checksum_source = "mise-versions"
 url = "https://github.com/google/go-jsonnet/releases/download/v0.22.0/go-jsonnet_0.22.0_darwin_amd64.tar.gz"
 url_api = "https://api.github.com/repos/google/go-jsonnet/releases/assets/380558829"
 
+[tools.go-jsonnet."platforms.windows-arm64"]
+checksum = "sha256:663d4b9258e201ce9471a02e329167027e68bf4063192a937d83d8b6bac8b044"
+checksum_source = "mise-versions"
+url = "https://github.com/google/go-jsonnet/releases/download/v0.22.0/go-jsonnet_0.22.0_windows_arm64.tar.gz"
+url_api = "https://api.github.com/repos/google/go-jsonnet/releases/assets/380558830"
+
 [tools.go-jsonnet."platforms.windows-x64"]
 checksum = "sha256:277b83ddbe836a627dcde0655720aa42b02277fdf3a9cdaebeef2a53e98599b1"
 checksum_source = "mise-versions"
@@ -129,6 +141,10 @@ url = "https://get.helm.sh/helm-v4.3.2-darwin-arm64.tar.gz"
 [tools.helm."platforms.macos-x64"]
 checksum = "sha256:9e0068e9ae18c441d27388190ee7f53ae65eba44bfe910b40bdac44c4b51fa71"
 url = "https://get.helm.sh/helm-v4.3.2-darwin-amd64.tar.gz"
+
+[tools.helm."platforms.windows-arm64"]
+checksum = "sha256:d409f931b42c47b68c29a7bdad79cb264cf8889eaff0033d6a168ad070005096"
+url = "https://get.helm.sh/helm-v4.3.2-windows-arm64.tar.gz"
 
 [tools.helm."platforms.windows-x64"]
 checksum = "sha256:03af0db72f7ba1108065365a21e2a9e581a6fdf9fd8191156373e17aab75e4dc"
@@ -175,6 +191,12 @@ checksum_source = "mise-versions"
 url = "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/v5.8.3/kustomize_v5.8.3_darwin_amd64.tar.gz"
 url_api = "https://api.github.com/repos/kubernetes-sigs/kustomize/releases/assets/621661334"
 
+[tools.kustomize."platforms.windows-arm64"]
+checksum = "sha256:b86236917e649e2f9531899c519f333e554cd1fc0c87132b86b885bf315735dc"
+checksum_source = "mise-versions"
+url = "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/v5.8.3/kustomize_v5.8.3_windows_arm64.zip"
+url_api = "https://api.github.com/repos/kubernetes-sigs/kustomize/releases/assets/621661361"
+
 [tools.kustomize."platforms.windows-x64"]
 checksum = "sha256:763c4040ff01435bfce39661072452ebdf1cf2808bb91f5708ab4420834fbd42"
 checksum_source = "mise-versions"
@@ -210,6 +232,10 @@ url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz"
 checksum = "sha256:beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8"
 url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz"
 
+[tools.node."platforms.windows-arm64"]
+checksum = "sha256:0ac064b041fe012ca8f95ee97f021f1d9538bb01b891d069a26a1874d1a17c20"
+url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-arm64.zip"
+
 [tools.node."platforms.windows-x64"]
 checksum = "sha256:3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c"
 url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip"
@@ -218,7 +244,10 @@ url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip"
 version = "4.7.0"
 backend = "aqua:pre-commit/pre-commit"
 specifiers = ["4.7.0"]
-unsupported_platforms = ["windows-x64"]
+unsupported_platforms = [
+    "windows-arm64",
+    "windows-x64",
+]
 
 [tools.pre-commit."platforms.linux-arm64"]
 checksum = "sha256:393488513aed286d7a5a978a1fe79b2f5a8802927242a2d241ff10c1a8e8c885"
@@ -289,6 +318,11 @@ provenance = "github-attestations"
 [tools.python."platforms.macos-x64"]
 checksum = "sha256:f076837c5fb804e6f200841c3be3b2050633f7e19ea97934f81fd9727ada6b71"
 url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.15.2+20261124-x86_64-apple-darwin-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[tools.python."platforms.windows-arm64"]
+checksum = "sha256:0f9ea75219cd67b5d3c5e2aa940e2a3b12f4fc3393ec724579e21d465b2f5d56"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.15.2+20261201-aarch64-pc-windows-msvc-install_only_stripped.tar.gz"
 provenance = "github-attestations"
 
 [tools.python."platforms.windows-x64"]
@@ -397,6 +431,12 @@ provenance = "cosign"
 checksum = "sha256:e08bb9ea449ecf66c6bfb03cbb8697c503ff33d35fc585c9747e3eaeb7ed4c7b"
 url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-64bit.tar.gz"
 url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713400752"
+provenance = "cosign"
+
+[tools.trivy."platforms.windows-arm64"]
+checksum = "sha256:691f737a7e5566a673c3a74dab9160552ec32101e953b659e5c77443d16dddb6"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_windows-64bit.zip"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713401033"
 provenance = "cosign"
 
 [tools.trivy."platforms.windows-x64"]
