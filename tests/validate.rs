@@ -807,7 +807,13 @@ fn rejects_a_catalogue_path_that_names_no_chart_directory() {
 
 #[test]
 fn accepts_any_directory_name_as_a_chart() {
-    for chart in ["whoami", "Who_ami.v2", ".hidden", "..."] {
+    // Windows drops a name's trailing dots, so `...` names no directory there.
+    let charts: &[&str] = if cfg!(windows) {
+        &["whoami", "Who_ami.v2", ".hidden"]
+    } else {
+        &["whoami", "Who_ami.v2", ".hidden", "..."]
+    };
+    for chart in charts {
         let example = Example::new();
         example.write(
             &format!("apps/whoami/charts/{chart}/Chart.yaml"),

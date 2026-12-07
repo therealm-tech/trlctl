@@ -7,7 +7,7 @@ use predicates::str::contains;
 use trlctl::validate::validate;
 
 mod common;
-use common::trlctl;
+use common::{slashed, trlctl};
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
@@ -41,7 +41,7 @@ fn discovers_an_ssh_origin_as_https() {
         .args(["init", "--cluster", "prod-eu-1"])
         .assert()
         .success()
-        .stdout(contains("clusters/prod-eu-1/cluster.yaml"));
+        .stdout(slashed(contains("clusters/prod-eu-1/cluster.yaml")));
     assert_eq!(
         read(&dir.path().join("clusters/prod-eu-1/cluster.yaml")),
         "repo:\n  catalog:\n    url: \"https://github.com/therealm-tech/gitops.git\"\n    revision: \"main\"\n  \

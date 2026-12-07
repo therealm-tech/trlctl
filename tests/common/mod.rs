@@ -7,6 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use assert_cmd::cargo::cargo_bin_cmd;
+use predicates::Predicate;
 
 /// The binary, isolated from any `TRLCTL_*` variable of the calling shell.
 pub fn trlctl() -> assert_cmd::Command {
@@ -15,6 +16,13 @@ pub fn trlctl() -> assert_cmd::Command {
         cmd.env_remove(name);
     }
     cmd
+}
+
+/// `predicate` on the output with `\\` turned into `/`: trlctl joins the
+/// relative paths it prints onto the directory given, so on Windows they mix
+/// both separators.
+pub fn slashed(predicate: impl Predicate<str>) -> impl Predicate<str> {
+    predicates::function::function(move |output: &str| predicate.eval(&output.replace('\\', "/")))
 }
 
 pub fn copy_dir(from: &Path, to: &Path) {

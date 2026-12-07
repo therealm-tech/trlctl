@@ -7,7 +7,7 @@ use trlctl::docs::export::export;
 use trlctl::docs::render::{LinkStyle, Options, Preset, RouteBase, Templates, render};
 
 mod common;
-use common::copy_dir;
+use common::{copy_dir, slashed};
 
 /// A temporary copy of the worked example, outside any Git checkout, and an
 /// output directory next to it.
@@ -465,7 +465,7 @@ fn prints_the_rendered_files() {
         .arg(site.out())
         .assert()
         .success()
-        .stdout(predicates::str::contains("site/index.md"));
+        .stdout(slashed(predicates::str::contains("site/index.md")));
     assert!(site.read("index.md").starts_with("---\n"));
 }
 
