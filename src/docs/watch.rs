@@ -107,12 +107,12 @@ fn canonical(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind};
     use notify::{Event, EventKind};
 
-    use super::changes;
+    use super::{canonical, changes};
 
     fn event(kind: EventKind, path: &str) -> Event {
         Event::new(kind).add_path(PathBuf::from(path))
@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn a_write_outside_the_ignored_directories_is_a_change() {
-        let ignored = [PathBuf::from("/layout/site")];
+        let ignored = [canonical(Path::new("/layout/site"))];
         let write = |path| event(EventKind::Modify(ModifyKind::Any), path);
         assert!(changes(&write("/layout/README.md"), &ignored));
         assert!(!changes(&write("/layout/site/src/index.md"), &ignored));
