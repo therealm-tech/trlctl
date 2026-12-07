@@ -58,6 +58,7 @@ jobs:
 
   test-windows:
     name: test-windows
+    if: github.event_name != 'pull_request'
     runs-on: windows-2025
     steps:
       - name: check out the repository
