@@ -9,7 +9,7 @@ use std::process::{Command, Output, Stdio};
 use trlctl::SPEC_VERSION;
 
 const MATRIX_HEADER: &str = "| trlctl | THEREALM GitOps layout |\n| --- | --- |\n";
-const CURRENT: &str = "999.0.0";
+const CURRENT: &str = "999.2.3";
 const MATRIX: &str = "docs/src/content/docs/reference/compatibility.md";
 
 struct Sandbox {
@@ -27,13 +27,7 @@ impl Sandbox {
             fs::create_dir_all(target.parent().unwrap()).unwrap();
             fs::copy(root.join(file), target).unwrap();
         }
-        sandbox.write(
-            "repo/Cargo.toml",
-            &format!(
-                "[package]\nname = \"trlctl\"\nversion = \"{CURRENT}\"\n\
-                 edition = \"2024\"\n\n[workspace]\n"
-            ),
-        );
+        sandbox.set_version(CURRENT);
         sandbox.write("repo/.gitignore", "target/\n");
         // The script requires the command; no test here changes the version,
         // so it never runs.
@@ -43,13 +37,23 @@ impl Sandbox {
             fs::Permissions::from_mode(0o755),
         )
         .unwrap();
-        sandbox.run("cargo", &["generate-lockfile", "--offline", "--quiet"]);
         sandbox.run("git", &["init", "--quiet", "--initial-branch", "main"]);
         sandbox.commit_all("initial");
         sandbox.run("git", &["init", "--quiet", "--bare", "../origin.git"]);
         sandbox.run("git", &["remote", "add", "origin", "../origin.git"]);
         sandbox.run("git", &["push", "--quiet", "origin", "main"]);
         sandbox
+    }
+
+    fn set_version(&self, version: &str) {
+        self.write(
+            "repo/Cargo.toml",
+            &format!(
+                "[package]\nname = \"trlctl\"\nversion = \"{version}\"\n\
+                 edition = \"2024\"\n\n[workspace]\n"
+            ),
+        );
+        self.run("cargo", &["generate-lockfile", "--offline", "--quiet"]);
     }
 
     fn repo(&self) -> PathBuf {
@@ -115,13 +119,21 @@ impl Sandbox {
     fn release(&self, args: &[&str]) -> String {
         self.run("bash", &[&["scripts/release.sh"], args].concat())
     }
+
+    /// Asserts the script fails and tags nothing, and returns its stderr.
+    fn refused(&self, args: &[&str]) -> String {
+        let output = self.output("bash", &[&["scripts/release.sh"], args].concat());
+        assert!(!output.status.success(), "{args:?} succeeded");
+        assert_eq!(self.run("git", &["tag"]), "");
+        String::from_utf8(output.stderr).unwrap()
+    }
 }
 
 #[test]
 fn dry_run_shows_the_row_and_changes_nothing() {
     let sandbox = Sandbox::new();
     let before = sandbox.matrix();
-    let report = sandbox.release(&["--dry-run", "999.1.0"]);
+    let report = sandbox.release(&["app", "999.1.0", "--dry-run"]);
     assert!(
         report.contains(&format!("matrix:  add | 999.1.0 | {SPEC_VERSION} |\n")),
         "{report}"
@@ -135,7 +147,7 @@ fn dry_run_shows_the_row_and_changes_nothing() {
 fn a_release_commits_its_row_on_top_of_the_matrix() {
     let sandbox = Sandbox::new();
     let expected = sandbox.matrix_with_row(SPEC_VERSION);
-    sandbox.release(&[CURRENT]);
+    sandbox.release(&["app", CURRENT]);
     assert_eq!(sandbox.matrix(), expected);
     assert_eq!(sandbox.run("git", &["status", "--porcelain"]), "");
     assert_eq!(
@@ -147,7 +159,7 @@ fn a_release_commits_its_row_on_top_of_the_matrix() {
 #[test]
 fn a_pre_release_adds_no_row() {
     let sandbox = Sandbox::new();
-    let report = sandbox.release(&["--dry-run", "999.1.0-rc.1"]);
+    let report = sandbox.release(&["app", "999.1.0-rc.1", "--dry-run"]);
     assert!(
         report.contains("matrix:  no row for a pre-release\n"),
         "{report}"
@@ -160,7 +172,7 @@ fn a_release_whose_row_is_there_tags_head() {
     let matrix = sandbox.matrix_with_row(SPEC_VERSION);
     sandbox.write(&format!("repo/{MATRIX}"), &matrix);
     sandbox.commit_all("add the row");
-    let report = sandbox.release(&[CURRENT]);
+    let report = sandbox.release(&["app", CURRENT]);
     assert!(report.contains("commit:  none, tagging HEAD\n"), "{report}");
     assert_eq!(sandbox.matrix(), matrix);
 }
@@ -170,8 +182,83 @@ fn refuses_a_row_that_contradicts_spec_version() {
     let sandbox = Sandbox::new();
     sandbox.write(&format!("repo/{MATRIX}"), &sandbox.matrix_with_row("0.0"));
     sandbox.commit_all("add a wrong row");
-    let output = sandbox.output("bash", &["scripts/release.sh", CURRENT]);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("fix the matrix"));
-    assert_eq!(sandbox.run("git", &["tag"]), "");
+    assert!(
+        sandbox
+            .refused(&["app", CURRENT])
+            .contains("fix the matrix")
+    );
+}
+
+#[test]
+fn bump_flags_increment_cargo_toml_and_reset_the_lower_components() {
+    let sandbox = Sandbox::new();
+    for (flag, target) in [
+        ("--major", "1000.0.0"),
+        ("--minor", "999.3.0"),
+        ("--patch", "999.2.4"),
+    ] {
+        let report = sandbox.release(&["app", flag, "--dry-run"]);
+        assert!(
+            report.contains(&format!("version: {CURRENT} -> {target}\n")),
+            "{flag}: {report}"
+        );
+        assert!(
+            report.contains(&format!("tag:     v{target}\n")),
+            "{report}"
+        );
+    }
+    assert_eq!(sandbox.run("git", &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn refuses_a_bump_flag_from_a_pre_release() {
+    let sandbox = Sandbox::new();
+    sandbox.set_version("999.3.0-rc.1");
+    sandbox.commit_all("pre-release");
+    assert!(
+        sandbox
+            .refused(&["app", "--patch", "--dry-run"])
+            .contains("give the version to release instead of --patch")
+    );
+}
+
+#[test]
+fn refuses_a_chart() {
+    let sandbox = Sandbox::new();
+    assert!(
+        sandbox
+            .refused(&["chart", "--minor", "--dry-run"])
+            .contains("this repository has no chart")
+    );
+}
+
+#[test]
+fn refuses_a_missing_artefact() {
+    let sandbox = Sandbox::new();
+    assert!(
+        sandbox
+            .refused(&["999.3.0", "--dry-run"])
+            .contains("unknown artefact 999.3.0")
+    );
+    assert!(sandbox.refused(&[]).contains("missing the artefact"));
+}
+
+#[test]
+fn refuses_a_version_and_a_bump_flag_together() {
+    let sandbox = Sandbox::new();
+    assert!(
+        sandbox
+            .refused(&["app", "999.3.0", "--minor", "--dry-run"])
+            .contains("not both")
+    );
+}
+
+#[test]
+fn refuses_neither_a_version_nor_a_bump_flag() {
+    let sandbox = Sandbox::new();
+    assert!(
+        sandbox
+            .refused(&["app", "--dry-run"])
+            .contains("missing the version or a bump flag")
+    );
 }

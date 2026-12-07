@@ -282,8 +282,14 @@ only supported way to cut a release. From a clean `main`, up to date with
 `origin`:
 
 ```sh
-task release -- 0.2.0
+task release -- app --minor
 ```
+
+The first argument names the artefact, `app`; this repository has no chart.
+Then comes either `--major`, `--minor` or `--patch`, which bump the version of
+`Cargo.toml` and reset the lower components, or an explicit version such as
+`0.3.0-rc.1`. A pre-release is always cut with an explicit version, and the
+bump flags refuse to start from one.
 
 The script sets the version, adds the release to the
 [compatibility matrix](docs/src/content/docs/reference/compatibility.md) with the `SPEC_VERSION` of
