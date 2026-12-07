@@ -114,7 +114,7 @@ jobs:
           if [ -n "$previous" ]; then
             args+=(--notes-start-tag "$previous")
           fi
-          gh release create "$TAG" "${args[@]}" dist/*.tar.gz dist/*.tar.gz.sha256 "$SBOM" "$BUNDLE"
+          gh release create "$TAG" "${args[@]}" dist/* "$SBOM" "$BUNDLE"
 
   homebrew:
     name: Homebrew formula

@@ -71,7 +71,7 @@ repository's `origin` remote.
 
 ### Prerequisites
 
-- macOS or Linux, on arm64 or x86-64;
+- macOS, Linux or Windows, on arm64 or x86-64;
 - Git, optional: `trlctl init` reads the repository's `origin` remote with
   it, and `trlctl validate` checks `repo.platform` against the checkout;
 - for `trlctl render` and `trlctl sbom` only: Helm, Kustomize and go-jsonnet's `jsonnet`, the
@@ -91,8 +91,9 @@ brew install therealm-tech/tap/trlctl
 cargo install --locked trlctl
 ```
 
-Prebuilt archives for every platform, and how to verify their provenance, are
-in the [installation guide](https://trlctl.therealm.tech/guides/installation/).
+Prebuilt archives for every platform, the Windows `.zip` included, and how to
+verify their provenance, are in the
+[installation guide](https://trlctl.therealm.tech/guides/installation/).
 
 ### Usage
 

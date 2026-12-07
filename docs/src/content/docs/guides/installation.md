@@ -1,13 +1,13 @@
 ---
 title: Installation
-description: Install trlctl with Homebrew, Cargo or a release archive, and verify what you downloaded.
+description: Install trlctl with Homebrew, Cargo or a release archive, on macOS, Linux or Windows, and verify what you downloaded.
 sidebar:
   order: 1
 ---
 
 ## Prerequisites
 
-- macOS or Linux, on arm64 or x86-64;
+- macOS, Linux or Windows, on arm64 or x86-64;
 - Git, optional: `trlctl init` reads the repository's `origin` remote with
   it, and `trlctl validate` checks `repo.platform` against the checkout;
 - for [`trlctl render`](/guides/render/) and [`trlctl sbom`](/guides/sbom/)
@@ -33,13 +33,15 @@ cargo install --locked trlctl
 ## Prebuilt archives
 
 Each
-[GitHub release](https://github.com/therealm-tech/trlctl/releases) carries a
-`trlctl-<version>-<target>.tar.gz` archive per target, holding the `trlctl`
-binary, the licence and the README, next to its `.sha256` checksum. The
+[GitHub release](https://github.com/therealm-tech/trlctl/releases) carries an
+archive per target, holding the `trlctl` binary, the licence and the README,
+next to its `.sha256` checksum: `trlctl-<version>-<target>.tar.gz` on macOS and
+Linux, `trlctl-<version>-<target>.zip` with `trlctl.exe` on Windows. The
 release also carries its SBOM, `trlctl-<version>.cdx.json` (CycloneDX), and
 `trlctl-<version>.sigstore.json`, the Sigstore bundle of its provenance
-attestation. The Linux binaries are static (musl), so they run on any
-distribution:
+attestation, which covers every archive. The Linux binaries are static (musl),
+so they run on any distribution; the Windows binaries carry the C runtime, so
+they need no Visual C++ Redistributable:
 
 | Target | Platform |
 | --- | --- |
@@ -47,8 +49,10 @@ distribution:
 | `x86_64-apple-darwin` | macOS, Intel |
 | `aarch64-unknown-linux-musl` | Linux, arm64 |
 | `x86_64-unknown-linux-musl` | Linux, x86-64 |
+| `aarch64-pc-windows-msvc` | Windows, arm64 |
+| `x86_64-pc-windows-msvc` | Windows, x86-64 |
 
-### Download and verify
+### Download and verify on macOS and Linux
 
 Set `TARGET` to your platform's target from the table, for instance:
 
@@ -89,7 +93,7 @@ gh release download --repo therealm-tech/trlctl --pattern 'trlctl-*.sigstore.jso
 gh attestation verify trlctl-*-"${TARGET}".tar.gz --bundle trlctl-*.sigstore.json --repo therealm-tech/trlctl
 ```
 
-### Install the binary
+### Install the binary on macOS and Linux
 
 Extract it into `trlctl-<version>-<target>/`:
 
@@ -107,8 +111,76 @@ mkdir -p ~/.local/bin
 install -m 0755 trlctl-*-"${TARGET}"/trlctl ~/.local/bin/
 ```
 
-Check the installation, which also prints the version of the specification
-the binary implements:
+### Download and verify on Windows
+
+In PowerShell, set `$Target` to your platform's target from the table, here
+x86-64:
+
+```powershell
+$Target = "x86_64-pc-windows-msvc"
+```
+
+Download the latest archive with the [GitHub CLI](https://cli.github.com),
+and keep its name, since PowerShell does not expand `*` for other programs:
+
+```powershell
+gh release download --repo therealm-tech/trlctl --pattern "trlctl-*-$Target.zip"
+```
+
+```powershell
+$Archive = (Get-Item "trlctl-*-$Target.zip").Name
+```
+
+Verify its build provenance attestation:
+
+```powershell
+gh attestation verify $Archive --repo therealm-tech/trlctl
+```
+
+Or, without access to GitHub's attestation API, against the bundle attached to
+the release:
+
+```powershell
+gh release download --repo therealm-tech/trlctl --pattern 'trlctl-*.sigstore.json'
+```
+
+```powershell
+gh attestation verify $Archive --bundle (Get-Item 'trlctl-*.sigstore.json').Name --repo therealm-tech/trlctl
+```
+
+### Install the binary on Windows
+
+Extract it into `trlctl-<version>-<target>\`:
+
+```powershell
+Expand-Archive $Archive -DestinationPath .
+```
+
+Copy `trlctl.exe` into a directory of its own, here
+`%LOCALAPPDATA%\Programs\trlctl`:
+
+```powershell
+$Dir = "$env:LOCALAPPDATA\Programs\trlctl"
+```
+
+```powershell
+New-Item -ItemType Directory -Force $Dir
+```
+
+```powershell
+Copy-Item "$($Archive -replace '\.zip$')\trlctl.exe" $Dir
+```
+
+Add that directory to your user `PATH`, then open a new terminal:
+
+```powershell
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$Dir", 'User')
+```
+
+### Check the installation
+
+Check it, which also prints the version of the specification the binary
+implements:
 
 ```sh
 trlctl --version

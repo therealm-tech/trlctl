@@ -1,0 +1,4 @@
+# Without it the MSVC binaries need VCRUNTIME140.dll, which a Windows machine
+# only has when some program installed the Visual C++ Redistributable.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
