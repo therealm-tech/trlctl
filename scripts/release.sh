@@ -3,25 +3,35 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/release.sh [--dry-run] <version>
+Usage: scripts/release.sh app (<version> | --major | --minor | --patch) [--dry-run]
 
-Cut the trlctl release <version>: set it in Cargo.toml and Cargo.lock, add its
+Cut a trlctl release: set its version in Cargo.toml and Cargo.lock, add its
 row to the compatibility matrix of the documentation site, with the
-SPEC_VERSION of src/lib.rs, commit, create the annotated tag v<version>, then ask before pushing
-both. When no file changes, skip the commit and tag HEAD. Pushing the tag starts
-the release workflow, which publishes the release.
+SPEC_VERSION of src/lib.rs, commit, create the annotated tag v<version>, then
+ask before pushing both. When no file changes, skip the commit and tag HEAD.
+Pushing the tag starts the release workflow, which publishes the release.
 
-<version> is semver, without the leading v. A pre-release version (with a
-`-`) is published to crates.io only and gets no row in the matrix.
+The first argument names the artefact: app, the trlctl crate and binary. This
+repository has no chart.
+
+Then exactly one of:
+  <version>   semver, without the leading v. A pre-release version (with a
+              `-`) is published to crates.io only and gets no row in the
+              matrix.
+  --major     Bump the major version of Cargo.toml: 1.3.2 -> 2.0.0.
+  --minor     Bump the minor version of Cargo.toml: 1.3.2 -> 1.4.0.
+  --patch     Bump the patch version of Cargo.toml: 1.3.2 -> 1.3.3.
+A bump flag needs a stable version in Cargo.toml: from a pre-release, give the
+version.
 
 Options:
   --dry-run   Print what would change, then stop. Changes nothing.
   -h, --help  Show this help.
 
 Examples:
-  scripts/release.sh 0.2.0
-  scripts/release.sh --dry-run 0.2.0
-  scripts/release.sh 0.3.0-rc.1
+  scripts/release.sh app --minor
+  scripts/release.sh app --patch --dry-run
+  scripts/release.sh app 0.3.0-rc.1
 EOF
 }
 
@@ -30,8 +40,26 @@ die() {
   exit 1
 }
 
+usage_error() {
+  usage >&2
+  echo >&2
+  die "$@"
+}
+
+case "${1:-}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  app) shift ;;
+  chart) usage_error "this repository has no chart: release the app with scripts/release.sh app" ;;
+  "") usage_error "missing the artefact: scripts/release.sh app" ;;
+  *) usage_error "unknown artefact $1: scripts/release.sh app" ;;
+esac
+
 dry_run=false
 version=""
+bump=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h | --help)
@@ -39,23 +67,45 @@ while [ $# -gt 0 ]; do
       exit 0
       ;;
     --dry-run) dry_run=true ;;
-    -*) die "unknown option $1 (see --help)" ;;
+    --major | --minor | --patch)
+      [ -z "$bump" ] || usage_error "one bump flag only"
+      bump="${1#--}"
+      ;;
+    -*) usage_error "unknown option $1" ;;
     *)
-      [ -z "$version" ] || die "one version only (see --help)"
+      [ -z "$version" ] || usage_error "one version only"
       version="$1"
       ;;
   esac
   shift
 done
 
-[ -n "$version" ] || die "missing the version (see --help)"
-[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]] \
-  || die "${version} is not a semver version such as 1.2.3 or 1.2.3-rc.1"
+if [ -n "$version" ] && [ -n "$bump" ]; then
+  usage_error "give a version or a bump flag, not both"
+fi
+[ -n "$version" ] || [ -n "$bump" ] \
+  || usage_error "missing the version or a bump flag: --major, --minor or --patch"
+semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+[ -z "$version" ] || [[ "$version" =~ $semver ]] \
+  || usage_error "${version} is not a semver version such as 1.2.3 or 1.2.3-rc.1"
 
 cd "$(git rev-parse --show-toplevel)"
 
 command -v cargo-set-version > /dev/null \
   || die "cargo set-version is missing: cargo install cargo-edit --locked"
+
+current="$(cargo pkgid | sed 's/.*[#@]//')"
+if [ -n "$bump" ]; then
+  [[ "$current" =~ $semver ]] || die "Cargo.toml says ${current}, which is not semver"
+  [ -z "${BASH_REMATCH[4]}" ] \
+    || die "Cargo.toml is at the pre-release ${current}: give the version to release instead of --${bump}"
+  major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+  case "$bump" in
+    major) version="$((major + 1)).0.0" ;;
+    minor) version="${major}.$((minor + 1)).0" ;;
+    patch) version="${major}.${minor}.$((patch + 1))" ;;
+  esac
+fi
 
 tag="v${version}"
 branch="main"
@@ -66,8 +116,6 @@ git fetch --quiet --tags origin "$branch"
 [ "$(git rev-list --count "HEAD..origin/${branch}")" -eq 0 ] \
   || die "${branch} is behind origin/${branch}: git pull --rebase"
 ! git rev-parse --quiet --verify "refs/tags/${tag}" > /dev/null || die "tag ${tag} already exists"
-
-current="$(cargo pkgid | sed 's/.*[#@]//')"
 
 spec="$(sed -n 's/^pub const SPEC_VERSION: &str = "\([^"]*\)";$/\1/p' src/lib.rs)"
 [[ "$spec" =~ ^[0-9]+\.[0-9]+$ ]] || die "cannot read SPEC_VERSION in src/lib.rs"
