@@ -1,21 +1,21 @@
 min_version = "2026.11.10"
 
 [tools]
-"aqua:taiki-e/cargo-llvm-cov" = "0.9.2"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 "cargo:cargo-edit" = "0.13.14"
 # `trlctl render` runs these, so its tests do.
 go-jsonnet = "0.22.0"
-helm = "4.3.2"
+helm = "4.3.3"
 kustomize = "5.8.3"
 # Builds the documentation site.
-node = "26.14.0"
+node = "26.15.0"
 pre-commit = "4.7.0"
 # No Python code here: pre-commit builds its hook environments with it, and
 # CI reads the version in Cargo.toml with it.
-python = "3.15.2"
+python = "3.15.3"
 rust = { version = "1.100.1", components = "clippy,llvm-tools,rustfmt", profile = "minimal" }
-task = "3.54.0"
-trivy = "0.76.2"
+task = "3.55.0"
+trivy = "0.77.0"
 
 [settings]
 lockfile = true
