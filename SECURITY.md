@@ -24,10 +24,22 @@ Fixes ship in a new release; only the latest release is supported.
 
 In scope:
 
-- `trlctl` itself, reading a layout it does not trust: a crafted
-  `cluster.yaml`, `app.yaml` or `values.yaml`, or a crafted Git remote, that
-  makes `validate` or `init` read or write outside the directories it is
-  given, run a command, or crash in a way that hides a finding;
+- `trlctl` itself, run by any of its commands (`init`, `validate`, `render`,
+  `sbom`, `docs export`, `docs render`, `docs site`, `docs serve`) on a layout
+  it does not trust: a crafted `cluster.yaml`, `app.yaml`, `values.yaml`,
+  extra manifest or source, or a crafted Git remote, chart or repository the
+  layout points at, that makes `trlctl`:
+  - read or write outside the directories it is given: the layout, the
+    output directory, the site and the cache;
+  - run a command the layout does not ask the deploying tools to run, or pass
+    the tools it runs (`helm`, `kustomize`, `jsonnet`, `git`, Astro)
+    arguments neither the layout nor its user asked for;
+  - turn a value of the layout into markup or script in the pages
+    `docs render`, `docs site` and `docs serve` generate, or evaluate the
+    layout's content as a template;
+  - print or write a credential it reads, such as one a Git remote URL
+    carries;
+  - crash in a way that hides a finding;
 - what `trlctl` publishes: the release archives, their attestations, the
   crate on crates.io and the Homebrew formula.
 
@@ -35,6 +47,9 @@ Out of scope:
 
 - a vulnerability in a dependency that is already public upstream: report it
   there; the dependency updates bring the fix in;
+- what `helm`, `kustomize`, `jsonnet` and `git` do with the sources `render`
+  and `sbom` hand them, as the deploying tools would, and what Astro does with
+  the site `docs serve` runs it in: report it to their project;
 - a finding that needs an already-compromised host or account;
 - scanner output with no path to exploitation.
 
