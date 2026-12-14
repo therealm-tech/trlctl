@@ -18,6 +18,9 @@ trlctl does not talk to Argo CD or a cluster, nor fetch the repositories a
 `cluster.yaml` names. The commands and their flags are in the
 [documentation](https://trlctl.therealm.tech).
 
+`init` and `validate` read the layout through the modules of
+[`src/validate/`](src/validate/) and a few shared helpers:
+
 ```mermaid
 flowchart LR
   subgraph process["trlctl process"]
@@ -26,11 +29,70 @@ flowchart LR
     validate["validate<br/>src/validate.rs"]
     config["validate/config<br/>src/validate/config.rs"]
     argocd["validate/argocd<br/>src/validate/argocd.rs"]
+    dependencies["validate/dependencies<br/>src/validate/dependencies.rs"]
     source["validate/source<br/>src/validate/source.rs"]
     manifests["validate/manifests<br/>src/validate/manifests.rs"]
-    urls["urls<br/>src/urls.rs"]
-    names["names<br/>src/names.rs"]
+    helpers["urls, names<br/>src/urls.rs, src/names.rs"]
     git["git<br/>src/git.rs"]
+  end
+  gitbin["git binary"]
+  main -->|"init::run(options, prompt)"| init
+  main -->|"validate(catalog, platform)"| validate
+  init -->|"origin URL"| git
+  init -->|"to_https, is_git_url, is_valid_name"| helpers
+  validate -->|"load, merge, field types"| config
+  validate -->|"argocd.yaml checks"| argocd
+  argocd -->|"field type checks"| config
+  config -->|"binding field names"| argocd
+  validate -->|"dependencies of one env on one cluster"| dependencies
+  dependencies -->|"effective configuration"| config
+  validate -->|"source without url"| source
+  source -->|"load"| config
+  validate -->|"plain manifests, resource conflicts"| manifests
+  validate -->|"URL forms, is_valid_name"| helpers
+  validate -->|"toplevel, origin URL"| git
+  config -->|"is_git_url"| helpers
+  git -->|"subprocess, git -C dir"| gitbin
+```
+
+The `docs` commands start from the model `docs export` resolves:
+
+```mermaid
+flowchart LR
+  subgraph process["trlctl process"]
+    main["main<br/>src/main.rs"]
+    export["docs/export<br/>src/docs/export.rs"]
+    validate["validate<br/>src/validate.rs, src/validate/"]
+    documentation["docs/documentation<br/>src/docs/documentation.rs"]
+    inventory["docs/inventory<br/>src/docs/inventory.rs"]
+    site["docs/site<br/>src/docs/site.rs"]
+    docsrender["docs/render<br/>src/docs/render.rs"]
+    forge["docs/forge<br/>src/docs/forge.rs"]
+    watch["docs/watch<br/>src/docs/watch.rs"]
+    output["output<br/>src/output.rs"]
+  end
+  cdx[("sbom documents, one .cdx.json per cluster")]
+  astro["astro dev"]
+  main -->|"export(catalog, platforms)"| export
+  export -->|"validate, load, resolve, dependencies"| validate
+  export -->|"documentation of each place"| documentation
+  main -->|"attach(model, dir), --sbom"| inventory
+  inventory -->|"read"| cdx
+  main -->|"scaffold, upgrade, load"| site
+  main -->|"render(model, options)"| docsrender
+  docsrender -->|"forge URL of a repository file"| forge
+  docsrender -->|"check, one file per page"| output
+  main -->|"watch(paths, ignored, render)"| watch
+  main -->|"child process, SIGTERM"| astro
+```
+
+`render` and `sbom` read their instances from `docs export` too, and run the
+deploying tools:
+
+```mermaid
+flowchart LR
+  subgraph process["trlctl process"]
+    main["main<br/>src/main.rs"]
     export["docs/export<br/>src/docs/export.rs"]
     render["render<br/>src/render.rs"]
     cache["render/cache<br/>src/render/cache.rs"]
@@ -42,26 +104,9 @@ flowchart LR
   renderers["helm, kustomize, jsonnet binaries"]
   remote["chart repositories, OCI registries, Git forges"]
   cachedir[("cache directory")]
-  main -->|"init::run(options, prompt)"| init
-  main -->|"validate(catalog, platform)"| validate
-  init -->|"origin URL"| git
-  init -->|"to_https, is_git_url"| urls
-  init -->|"is_valid_name"| names
-  validate -->|"load, merge, field types"| config
-  validate -->|"argocd.yaml checks"| argocd
-  argocd -->|"field type checks"| config
-  config -->|"binding field names"| argocd
-  validate -->|"source without url"| source
-  validate -->|"plain manifests, resource conflicts"| manifests
-  validate -->|"same_repository, URL forms"| urls
-  validate -->|"is_valid_name"| names
-  validate -->|"toplevel, origin URL"| git
-  config -->|"is_git_url"| urls
-  git -->|"subprocess, git -C dir"| gitbin
-  main -->|"export(catalog, platform)"| export
+  main -->|"export(catalog, platforms)"| export
   main -->|"render(model, options, Binaries)"| render
   main -->|"documents(model, rendered)"| sbom
-  export -->|"validate"| validate
   render -->|"chart, git tree"| cache
   cache -->|"helm pull, git fetch"| tools
   cache -->|"charts, commits"| cachedir
@@ -73,9 +118,6 @@ flowchart LR
   renderers -->|"pull, remote bases"| remote
   gitbin -->|"fetch"| remote
 ```
-
-The `docs` commands are left out of the diagram but for `export`, which
-`render` and `sbom` read their instances from.
 
 The crate is a library ([`src/lib.rs`](src/lib.rs)) and a binary
 ([`src/main.rs`](src/main.rs)) on top of it, so the integration tests call
@@ -593,10 +635,10 @@ marking the process as the detached server.
 
 **A site project embedded, not generated.** `docs site` writes a project
 committed in this repository, lockfile included, rather than one assembled at
-run time: what it creates is exactly what `task site:test` builds in CI,
-Renovate keeps its versions current like any other dependency, and creating a
-site needs no network. The project keeps its settings in `trlctl-site.json`,
-so the files trlctl owns stay free of user values. It does not run `npm`:
+run time: every site a release creates starts from the same files and the
+same dependency versions, fixed in the binary rather than resolved on the
+day, and creating a site needs no network. The project keeps its settings in
+`trlctl-site.json`, so the files trlctl owns stay free of user values. It does not run `npm`:
 installing dependencies is the user's step, with their registry and their
 Node.js.
 
@@ -610,6 +652,16 @@ and README are its content. Rewriting those would discard the site's changes,
 and merging a JSON manifest and a lockfile is beyond what trlctl can do
 safely, so `--upgrade` leaves them and names the wiring files that differ
 from the running version's, for the user to compare.
+
+**The site's scripts in plain JavaScript.** The modules that route and link
+the pages, `sidebar.mjs`, `route-data.mjs`, `links.mjs` and `base-links.mjs`,
+are JavaScript, so a created site builds and runs with npm and the
+dependencies of its `package.json` alone, with no `typescript` package and no
+`tsconfig.json`. Astro would load them as `.ts` all the same, stripping the
+types without checking them: TypeScript only pays off with a type check, and
+that check would be a dependency, a configuration and a step in every user's
+site, for files the user does not edit and `--upgrade` overwrites. What is
+given up is static types on these four modules.
 
 **Repository files linked on their forge.** A relative link from a document
 to a file that is not documentation has no target in the output. `render`
