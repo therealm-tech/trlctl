@@ -40,12 +40,16 @@ for _ in $(seq 60); do
 done
 curl -fs "$url" > /dev/null || fail "the site never answered"
 
+# Not `curl | grep -q`: grep quits on the match, curl dies of SIGPIPE writing
+# the rest of the page, and pipefail fails the check on a page that matched.
+serves_edit() { [[ "$(curl -fs "$url")" == *'Edited while serving'* ]]; }
+
 printf '# Edited\n\nEdited while serving.\n' > ../README.md
 for _ in $(seq 60); do
-  curl -fs "$url" | grep -q 'Edited while serving' && break
+  serves_edit && break
   sleep 1
 done
-curl -fs "$url" | grep -q 'Edited while serving' || fail "an edit to the layout never reached the site"
+serves_edit || fail "an edit to the layout never reached the site"
 
 kill -TERM "$serve"
 status=0
