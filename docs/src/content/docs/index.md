@@ -17,16 +17,24 @@ It implements the specification's core and its Argo CD binding.
   of the specification that can be checked on files, and warns about what
   Argo CD would fail on;
 - [`trlctl render`](/guides/render/) writes the Kubernetes objects every
-  instance deploys, one file per object, rendered by the binaries Argo CD
-  runs;
-- [`trlctl sbom`](/guides/sbom/) lists, per cluster, the charts and container
-  images every instance deploys, as a CycloneDX document;
+  instance deploys, one file per object, rendered by the `helm`, `kustomize`
+  and `jsonnet` Argo CD runs, so a pull request can be diffed, scanned and
+  inventoried before it reaches a cluster;
+- [`trlctl sbom`](/guides/sbom/) writes a CycloneDX inventory per cluster
+  from those objects: every instance with its chart, the container images its
+  workloads run and those its `app.yaml` declares, and the dependencies
+  between instances;
 - [`trlctl docs export`](/guides/docs-export/) prints the resolved layout as
-  JSON: every instance with its effective configuration, where each value
-  comes from, its dependencies, and the documentation files of every level;
+  JSON, for documentation templates: every instance with its effective
+  configuration, where each value comes from, the plain manifests it deploys,
+  its dependencies, and the documentation files of every level;
 - [`trlctl docs render`](/guides/docs-render/) turns it into a documentation
   site: Markdown to browse on GitHub, pages for Starlight, or your own
-  [templates](/reference/templates/).
+  [templates](/reference/templates/);
+- [`trlctl docs site`](/guides/docs-site/) creates a Starlight site that
+  renders the layout's pages on every run, and upgrades it to a new release
+  with `--upgrade`; [`trlctl docs serve`](/guides/docs-site/#run-it) serves
+  it, rendering the layout again on every change.
 
 The [example layout](/example/) is the specification's worked example,
 rendered by `trlctl docs render`.

@@ -32,8 +32,8 @@ edited later.
 
 ## Run it
 
-The site needs [Node.js](https://nodejs.org) 22.23 or later, and `trlctl` on
-the `PATH`:
+The site needs [Node.js](https://nodejs.org), at the version its `README.md`
+names, and `trlctl` on the `PATH`:
 
 ```sh
 cd site
