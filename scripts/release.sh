@@ -92,7 +92,7 @@ semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
 cd "$(git rev-parse --show-toplevel)"
 
 command -v cargo-set-version > /dev/null \
-  || die "cargo set-version is missing: cargo install cargo-edit --locked"
+  || die "cargo set-version is missing: run mise install"
 
 current="$(cargo pkgid | sed 's/.*[#@]//')"
 if [ -n "$bump" ]; then
