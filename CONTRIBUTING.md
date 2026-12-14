@@ -110,9 +110,10 @@ task schema
 ```
 
 The suite with its line and region coverage, and the
-[documentation site's](#writing-the-documentation) tests with theirs, which
-prints both summaries and writes the HTML report to `target/llvm-cov/html/`
-and the site's LCOV report to `docs/coverage/lcov.info`:
+[documentation site's](#writing-the-documentation) and site template's tests
+(`tests/site/`) with theirs, which prints the summaries and writes the HTML
+report to `target/llvm-cov/html/` and the LCOV reports of the two sites to
+`docs/coverage/lcov.info` and `docs/coverage/site-lcov.info`:
 
 ```sh
 task coverage

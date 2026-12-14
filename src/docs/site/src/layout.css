@@ -2,6 +2,11 @@
    layout's pages, and the menu `sidebar.mjs` builds. */
 
 :root {
+	--tl-space-1: 0.25rem;
+	--tl-space-2: 0.5rem;
+	--tl-space-3: 0.75rem;
+	--tl-weight-semibold: 600;
+	--tl-weight-bold: 700;
 	--tl-catalogue: #9dbaff;
 	--tl-catalogue-low: #1b2a4d;
 	--tl-env: #86d9a6;
@@ -69,7 +74,7 @@
 	color: var(--tl-lv, var(--sl-color-gray-2));
 	font-family: var(--__sl-font-mono);
 	font-size: var(--sl-text-xs);
-	font-weight: 600;
+	font-weight: var(--tl-weight-semibold);
 	white-space: nowrap;
 	text-decoration: none;
 }
@@ -171,7 +176,7 @@
 	grid-template-columns: minmax(7rem, 0.6fr) minmax(0, 1.2fr) minmax(0, 1fr);
 	column-gap: 1.5rem;
 	align-items: start;
-	padding-block: 0.625rem;
+	padding-block: var(--tl-space-3);
 	border-top: 1px solid var(--sl-color-hairline);
 	font-size: var(--sl-text-sm);
 }
@@ -179,7 +184,7 @@
 .sl-markdown-content .tl-override-head {
 	border-top: 0;
 	border-bottom: 1px solid var(--sl-color-gray-5);
-	font-weight: 600;
+	font-weight: var(--tl-weight-semibold);
 	color: var(--sl-color-white);
 }
 
@@ -208,7 +213,7 @@
 
 .sl-markdown-content .tl-side .tl-chip {
 	max-width: 9rem;
-	margin-top: 0.125rem;
+	margin-top: var(--tl-space-1);
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -226,7 +231,7 @@
 }
 
 .sl-markdown-content .tl-stack {
-	gap: 0.375rem;
+	gap: var(--tl-space-2);
 }
 
 .sl-markdown-content .tl-ln {
@@ -240,7 +245,7 @@
 
 .sl-markdown-content .tl-ln-win {
 	color: var(--sl-color-white);
-	font-weight: 500;
+	font-weight: var(--tl-weight-semibold);
 }
 
 .sl-markdown-content .tl-ln-old,
@@ -254,7 +259,7 @@
 
 .sl-markdown-content .tl-add,
 .sl-markdown-content .tl-del {
-	font-weight: 700;
+	font-weight: var(--tl-weight-bold);
 }
 
 .sl-markdown-content .tl-add {
@@ -290,7 +295,7 @@
    every cell keeps the same inset for the columns to line up. */
 .sl-markdown-content .tl-manifests td {
 	border-bottom: 0;
-	padding-block: 0.125rem;
+	padding-block: var(--tl-space-1);
 	padding-inline-start: 1rem;
 	font-size: var(--sl-text-sm);
 }
@@ -333,7 +338,7 @@
 
 .sl-markdown-content .tl-manifests td.tl-kind {
 	padding-inline-start: 0;
-	font-weight: 600;
+	font-weight: var(--tl-weight-semibold);
 	vertical-align: top;
 }
 
