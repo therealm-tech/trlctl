@@ -28,6 +28,7 @@ cd "$work/example/site"
 npm ci --no-audit --no-fund
 npm run build
 grep -q '>Clusters</span>' dist/layout/index.html || fail "the sidebar has no Clusters group"
+[[ ! -e dist/llms.txt ]] || fail "a site with no public URL has an llms.txt"
 
 port=4499
 url="http://127.0.0.1:$port/layout/"
@@ -59,4 +60,13 @@ serve=""
 if curl -fs "$url" > /dev/null; then
   fail "astro dev kept serving after docs serve stopped"
 fi
-echo "site-test: built, served, re-rendered on an edit, stopped on SIGTERM"
+
+node -e '
+const fs = require("node:fs");
+const settings = JSON.parse(fs.readFileSync("trlctl-site.json", "utf8"));
+fs.writeFileSync("trlctl-site.json", JSON.stringify({ ...settings, site: "https://gitops.example.com", base: "/gitops/" }));
+'
+npm run build
+[[ "$(cat dist/llms.txt)" == *'https://gitops.example.com/gitops/llms-full.txt'* ]] ||
+  fail "llms.txt does not link llms-full.txt at the public URL"
+echo "site-test: built, served, re-rendered on an edit, stopped on SIGTERM, built llms.txt at the public URL"

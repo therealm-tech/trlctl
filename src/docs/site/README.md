@@ -24,7 +24,9 @@ npm run build
 ```
 
 `npm run build` renders the layout and builds the static site into `dist/`,
-failing on a broken internal link.
+failing on a broken internal link. Once `trlctl-site.json` holds the public
+URL, it also writes `llms.txt`, `llms-full.txt` and `llms-small.txt`, the
+site's pages for a language model to read.
 
 ## Configure it
 

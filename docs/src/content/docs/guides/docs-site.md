@@ -61,8 +61,9 @@ directory of an inventory `trlctl sbom` wrote, for `npm run build` and
 ## What it holds
 
 - `package.json` and `package-lock.json`, which pin Astro, Starlight, the
-  link validator and the Mermaid integration that draws the dependency
-  graph, at versions trlctl's own tests build with;
+  link validator, the [`llms.txt`](#llmstxt) plugin and the Mermaid
+  integration that draws the dependency graph, at versions trlctl's own tests
+  build with;
 - `astro.config.mjs`, which reads `trlctl-site.json`, and a route
   middleware that builds the [sidebar](#the-sidebar) of the rendered pages;
 - `src/layout.css`, the styles of the rendered pages: the colours of the
@@ -75,6 +76,14 @@ The `.mjs` scripts under `src/`, which build the sidebar and rewrite links,
 and `src/layout.css` belong to trlctl: the pages
 `trlctl docs render` writes rely on them, and an upgrade rewrites them. Every
 other file is the site's own once created, to edit as it needs.
+
+## `llms.txt`
+
+When `trlctl-site.json` holds the site's public URL, `npm run build` also
+writes [`llms.txt`](https://llmstxt.org), with `llms-full.txt` and
+`llms-small.txt`, at the root of the site: the site's pages as plain Markdown,
+for a language model to read. They link the pages by absolute URL, so a site
+with no `site` builds without them.
 
 ## Upgrade it
 
