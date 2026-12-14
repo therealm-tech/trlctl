@@ -11,8 +11,8 @@ sidebar:
 - Git, optional: `trlctl init` reads the repository's `origin` remote with
   it, and `trlctl validate` checks `repo.platform` against the checkout;
 - for [`trlctl render`](/guides/render/) and [`trlctl sbom`](/guides/sbom/)
-  only: Helm, Kustomize and
-  go-jsonnet's `jsonnet`, and Git for the sources with a `url`.
+  only: Helm, Kustomize and go-jsonnet's `jsonnet`, the versions your Argo CD
+  runs, and Git for the sources with a `url`.
 
 ## Homebrew
 

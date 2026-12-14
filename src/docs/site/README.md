@@ -7,8 +7,8 @@ layout; they are not committed.
 
 ## Run it
 
-It needs [Node.js](https://nodejs.org) 22.23 or later, and `trlctl` on the
-`PATH`.
+It needs [Node.js](https://nodejs.org) 22.23.4 or later, the version Astro
+requires, and `trlctl` on the `PATH`.
 
 ```sh
 npm ci
