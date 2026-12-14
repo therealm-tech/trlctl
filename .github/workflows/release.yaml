@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
 
+cache-mode: none
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -75,12 +77,18 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "sbom=trlctl-${TAG#v}.cdx.json" >> "$GITHUB_OUTPUT"
           echo "bundle=trlctl-${TAG#v}.sigstore.json" >> "$GITHUB_OUTPUT"
+      # Cargo.lock, not the checkout: the npm packages of the docs site and of
+      # the site `trlctl docs site` writes out never go into the binary.
       - name: generate the SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        env:
+          SYFT_SOURCE_NAME: trlctl
+          SYFT_SOURCE_VERSION: ${{ steps.names.outputs.version }}
         with:
-          path: .
+          file: Cargo.lock
           format: cyclonedx-json
           output-file: ${{ steps.names.outputs.sbom }}
           upload-artifact: false
