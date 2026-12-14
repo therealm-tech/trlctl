@@ -101,6 +101,12 @@ checksum_source = "mise-versions"
 url = "https://github.com/google/go-jsonnet/releases/download/v0.22.0/go-jsonnet_0.22.0_darwin_amd64.tar.gz"
 url_api = "https://api.github.com/repos/google/go-jsonnet/releases/assets/380558829"
 
+[tools.go-jsonnet."platforms.windows-arm64"]
+checksum = "sha256:663d4b9258e201ce9471a02e329167027e68bf4063192a937d83d8b6bac8b044"
+checksum_source = "mise-versions"
+url = "https://github.com/google/go-jsonnet/releases/download/v0.22.0/go-jsonnet_0.22.0_windows_arm64.tar.gz"
+url_api = "https://api.github.com/repos/google/go-jsonnet/releases/assets/380558830"
+
 [tools.go-jsonnet."platforms.windows-x64"]
 checksum = "sha256:277b83ddbe836a627dcde0655720aa42b02277fdf3a9cdaebeef2a53e98599b1"
 checksum_source = "mise-versions"
@@ -185,6 +191,12 @@ checksum_source = "mise-versions"
 url = "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/v5.8.3/kustomize_v5.8.3_darwin_amd64.tar.gz"
 url_api = "https://api.github.com/repos/kubernetes-sigs/kustomize/releases/assets/621661334"
 
+[tools.kustomize."platforms.windows-arm64"]
+checksum = "sha256:b86236917e649e2f9531899c519f333e554cd1fc0c87132b86b885bf315735dc"
+checksum_source = "mise-versions"
+url = "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/v5.8.3/kustomize_v5.8.3_windows_arm64.zip"
+url_api = "https://api.github.com/repos/kubernetes-sigs/kustomize/releases/assets/621661361"
+
 [tools.kustomize."platforms.windows-x64"]
 checksum = "sha256:763c4040ff01435bfce39661072452ebdf1cf2808bb91f5708ab4420834fbd42"
 checksum_source = "mise-versions"
@@ -232,7 +244,10 @@ url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip"
 version = "4.7.0"
 backend = "aqua:pre-commit/pre-commit"
 specifiers = ["4.7.0"]
-unsupported_platforms = ["windows-x64"]
+unsupported_platforms = [
+    "windows-arm64",
+    "windows-x64",
+]
 
 [tools.pre-commit."platforms.linux-arm64"]
 checksum = "sha256:393488513aed286d7a5a978a1fe79b2f5a8802927242a2d241ff10c1a8e8c885"
