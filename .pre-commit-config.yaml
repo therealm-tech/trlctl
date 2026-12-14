@@ -28,16 +28,6 @@ repos:
         # The fixture's Helm templates are Go templating, not YAML.
         exclude: ^tests/fixtures/.*/charts/[^/]+/templates/
 
-  - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
-    hooks:
-      - id: zizmor
-        # Online audits would depend on the network and on whether a GitHub
-        # token happens to be exported.
-        args:
-          - --no-progress
-          - --offline
-
   - repo: https://github.com/renovatebot/pre-commit-hooks
     rev: 30bb96ce7d2cd25c0ec0fe6814991bee3749ef0c  # frozen: 45.34.3
     hooks:
@@ -45,11 +35,6 @@ repos:
         args:
           - --strict
           - --no-global
-
-  - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: 745eface02aef23e168a8afb6b5737818efbea95  # frozen: v0.11.0.1
-    hooks:
-      - id: shellcheck
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 5cd68003238a7d47422b94d96a5fa492667cc92c  # frozen: 0.40.0
@@ -72,6 +57,18 @@ repos:
         language: system
         files: ^mise\.toml$
         pass_filenames: false
+      - id: zizmor
+        name: zizmor
+        entry: zizmor --offline --strict-collection --no-progress
+        language: system
+        files: (^|/)(\.github/(workflows/[^/]+|dependabot)\.ya?ml|action\.ya?ml|\.pre-commit-(config|hooks)\.ya?ml)$
+        require_serial: true
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types:
+          - shell
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all --check

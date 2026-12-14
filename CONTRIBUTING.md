@@ -11,7 +11,7 @@ explains how the code fits together and why.
 Install [mise](https://mise.jdx.dev/installing-mise.html), which installs
 every other tool at the version pinned in [`mise.toml`](mise.toml): the Rust
 toolchain, Node.js for the documentation site, pre-commit, Task, Trivy,
-cargo-llvm-cov, Helm, Kustomize and go-jsonnet, which `trlctl render` and its
+cargo-llvm-cov, zizmor, ShellCheck, Helm, Kustomize and go-jsonnet, which `trlctl render` and its
 tests run, and what the hooks and the release script call.
 You also need **Git**, used by `trlctl init`, `trlctl render` and the tests.
 
