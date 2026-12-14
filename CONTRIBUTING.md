@@ -1,10 +1,13 @@
 # Contributing
 
-Issues and pull requests go to
-[therealm-tech/trlctl](https://github.com/therealm-tech/trlctl). The short
-version: install the tools with mise, keep `task test` and `task lint` green,
-and update the docs in the same change. [ARCHITECTURE.md](ARCHITECTURE.md)
-explains how the code fits together and why.
+Bug reports and feature requests go to the
+[issue tracker](https://github.com/therealm-tech/trlctl/issues), pull requests
+to [therealm-tech/trlctl](https://github.com/therealm-tech/trlctl); a
+vulnerability goes through [SECURITY.md](SECURITY.md) instead, never a public
+issue. The short version: install the tools with mise, keep the tests and
+`task lint` green, and update the docs in the same change.
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the code fits together and
+why.
 
 ## Development setup
 
@@ -41,7 +44,7 @@ A green run means the setup works. `task --list` shows the other tasks; the
 
 ## Running the tests
 
-The whole suite:
+The Rust suite, its unit and integration tests:
 
 ```sh
 task test
@@ -53,39 +56,48 @@ A single test, with the arguments after `--` passed to `cargo test`:
 task test -- --test validate rejects_a_revision_without_url
 ```
 
-- **Unit tests** live next to the code they cover, in `src/`.
-- **`tests/validate.rs`** runs `validate` on a temporary copy of
+`task test` runs `cargo test` only. The JavaScript tests have tasks of their
+own, which CI runs as well:
+`task docs:test` for the [documentation site](#writing-the-documentation) and
+`task site:test` for [the site `docs site` creates](#the-site-docs-site-creates).
+
+- **Unit tests** live next to the code they cover, in `src/`, and need nothing
+  but the toolchain: none runs Helm, Kustomize, go-jsonnet or Git, and those
+  of the chart cache, in [`src/render/cache.rs`](src/render/cache.rs), use a
+  mock of them.
+- **Integration tests**, in `tests/*.rs` with their shared helpers in
+  [`tests/common/`](tests/common/), run the `trlctl` binary in temporary
+  directories. Many use a copy of
   [`tests/fixtures/example/`](tests/fixtures/example/), the worked example of
-  the specification. The unchanged copy must produce no finding; every other
-  test changes one file and asserts the finding it causes, with its section.
-- **`tests/init.rs`** runs the `trlctl` binary in temporary directories,
-  including temporary Git repositories with an `origin` remote.
-- **`tests/docs.rs`** runs `docs export` on the same fixture and asserts what
-  the model holds.
-- **`tests/manifests.rs`** runs `trlctl render`: on the fixture, twice, to
-  check that both renders are byte-identical, and on small layouts written
-  by each test, one per source type, for chart dependencies, duplicate
-  objects, the output directory, and a Git source served from a local
-  repository through Git's `url.<base>.insteadOf`, from the cache once that
-  repository is gone. The unit tests of
-  [`src/render/cache.rs`](src/render/cache.rs) check the chart cache with a
-  mock of the binaries.
-- **`tests/sbom.rs`** runs `trlctl sbom` on small layouts of plain
-  manifests and on the fixture, and checks every document against the
-  CycloneDX 1.6 JSON Schema vendored in
-  [`tests/fixtures/cyclonedx/`](tests/fixtures/cyclonedx/), under its
-  Apache 2.0 licence. The unit tests of [`src/sbom/`](src/sbom/) cover each
-  workload kind and the parsing of image references.
-- **`tests/common/`** holds the helpers the integration tests share.
-- **`tests/render.rs`** renders the fixture with each preset and with
-  template directories, and asserts the pages, their links and the copied
-  files. A change to a preset under `src/docs/presets/` comes with an
-  assertion on what it renders.
-- **`tests/release.rs`** runs [`scripts/release.sh`](scripts/release.sh) on a
-  temporary repository holding a copy of the
+  the specification: the unchanged copy must validate with no finding, and
+  each `validate` test changes one file and asserts the finding it causes,
+  with its section. The others write the small layout or the temporary Git
+  repository they need. They call the Helm, Kustomize and go-jsonnet that mise
+  installs, and Git; a Git source is served from a local repository through
+  Git's `url.<base>.insteadOf`. Each SBOM is checked against the CycloneDX 1.6
+  JSON Schema vendored in [`tests/fixtures/cyclonedx/`](tests/fixtures/cyclonedx/),
+  under its Apache 2.0 licence. `tests/release.rs` runs
+  [`scripts/release.sh`](scripts/release.sh) with Bash on a temporary
+  repository holding a copy of the
   [compatibility matrix](docs/src/content/docs/reference/compatibility.md) and
   of `src/lib.rs`, so that the matrix, `SPEC_VERSION` and the script stay
   consistent.
+- **The documentation site's tests**, run by `task docs:test`, cover its own
+  code under `docs/src/` and need Node.js only.
+- **The tests of the site `docs site` creates**, run by `task site:test`, test
+  its sidebar and links with Node.js, then build and serve it with npm and
+  Bash: they need the npm registry.
+
+No test needs a container runtime or a cluster. Two integration tests need a
+network: rendering the fixture in `tests/manifests.rs` and inventorying it in
+`tests/sbom.rs` pull the `argo-cd` chart from ghcr.io and the Kustomize
+remote base of `katib` from GitHub.
+
+CI runs `task test` on Linux, and on Windows on `main` only, like the macOS
+builds. On Windows, `tests/release.rs`, the tests of unreadable files and
+directories and those of `docs render --watch` are compiled out
+(`#[cfg(unix)]`): the first runs a Bash script, the others need Unix
+permissions or signals.
 
 The JSON Schema of `docs export`,
 [`schemas/docs-export.schema.json`](schemas/docs-export.schema.json), is
@@ -97,16 +109,6 @@ Regenerate it after changing the model, and raise `SCHEMA_VERSION` in
 task schema
 ```
 
-No test needs a container runtime or a cluster. Two need a network:
-rendering the fixture in `tests/manifests.rs` and `tests/sbom.rs` pulls the
-`argo-cd` chart from ghcr.io and the Kustomize remote base of `katib` from
-GitHub.
-
-CI runs the suite on Linux, and on Windows on `main` only, like the macOS
-builds. On Windows, `tests/release.rs` and the tests of unreadable files and
-directories are compiled out (`#[cfg(unix)]`): the first runs a Bash script,
-the others need Unix permissions.
-
 The suite with its line and region coverage, and the
 [documentation site's](#writing-the-documentation) tests with theirs, which
 prints both summaries and writes the HTML report to `target/llvm-cov/html/`
@@ -117,8 +119,10 @@ task coverage
 ```
 
 A new rule comes with a test that breaks it in the fixture; a fix comes with
-a test that reproduces the bug. When the specification's worked example
-changes, copy it into `tests/fixtures/example/` again.
+a test that reproduces the bug, and a change to a preset under
+`src/docs/presets/` comes with an assertion on what it renders, in
+`tests/render.rs`. When the specification's worked example changes, copy it
+into `tests/fixtures/example/` again.
 
 ## The site `docs site` creates
 
@@ -244,7 +248,7 @@ request and say why. CI runs the same hooks.
 
 | Workflow | Purpose | Reproduce locally |
 | --- | --- | --- |
-| [`quality`](.github/workflows/quality.yaml) | Quality gate: the pre-commit hooks, the tests on Linux, and on Windows on `main` only, the crate as crates.io receives it, and the documentation site's tests | `task lint`, `task test`, `task package`, `task docs:test` |
+| [`quality`](.github/workflows/quality.yaml) | Quality gate: the pre-commit hooks, the tests on Linux, and on Windows on `main` only, the crate as crates.io receives it, the documentation site's tests and those of the site `docs site` creates | `task lint`, `task test`, `task package`, `task docs:test`, `task site:test` |
 | [`coverage`](.github/workflows/coverage.yaml) | Test coverage report: the summary on the run's page, the HTML report as its `coverage-html` artifact | `task coverage` |
 | [`security`](.github/workflows/security.yaml) | `trivy fs` on the lockfiles: fails on fixable `HIGH`/`CRITICAL` vulnerabilities, reports every finding to code scanning | `trivy fs --severity HIGH,CRITICAL --ignore-unfixed .` |
 | [`build`](.github/workflows/build.yaml) | The six release archives on native runners, `.tar.gz` for macOS and Linux, `.zip` for Windows, and the Homebrew formula from the four macOS and Linux ones, checked with `brew style`; a pull request builds the `x86_64-unknown-linux-musl` archive only and skips the formula | `task build` builds the host's target only; the other targets and `brew style` run in CI |
@@ -348,6 +352,8 @@ checksum of each archive from a directory of `.sha256` files:
 scripts/homebrew-formula.sh 0.2.0 dist
 ```
 
-The `build` workflow renders it and runs `brew style` on it in every pull
-request that changes the template or the script, and uploads the result as the
-`homebrew-formula` artifact of the run.
+The `build` workflow renders it and runs `brew style` on it on every push to
+`main` that changes what the workflow builds from, the template and the
+script included, and at every release, which calls it; it uploads the result
+as the `homebrew-formula` artifact of the run. A pull request skips this job;
+a manual run of the workflow on its branch does not.
