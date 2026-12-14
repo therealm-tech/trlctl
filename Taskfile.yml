@@ -85,7 +85,10 @@ tasks:
     cmds:
       - cargo build
       - node --test tests/site/*.test.mjs
-      - scripts/site-test.sh
+      - cmd: bash scripts/site-test.sh
+        platforms:
+          - linux
+          - darwin
 
   build:
     desc: Build the release binary
@@ -96,4 +99,7 @@ tasks:
     desc: Bump, commit and tag a release, then ask before pushing
     interactive: true
     cmds:
-      - scripts/release.sh {{.CLI_ARGS}}
+      - cmd: bash scripts/release.sh {{.CLI_ARGS}}
+        platforms:
+          - linux
+          - darwin

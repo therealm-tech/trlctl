@@ -13,6 +13,7 @@ on:
       - mise.lock
       - packaging/**
       - scripts/homebrew-formula.sh
+      - Taskfile.yml
       - .github/workflows/build.yaml
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - mise.lock
       - packaging/**
       - scripts/homebrew-formula.sh
+      - Taskfile.yml
       - .github/workflows/build.yaml
   workflow_dispatch:
   workflow_call:
@@ -75,7 +77,7 @@ jobs:
       - version
     strategy:
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"target":"x86_64-unknown-linux-musl","runner":"ubuntu-24.04"}]' || '[{"target":"aarch64-apple-darwin","runner":"macos-26"},{"target":"x86_64-apple-darwin","runner":"macos-26-intel"},{"target":"x86_64-unknown-linux-musl","runner":"ubuntu-24.04"},{"target":"aarch64-unknown-linux-musl","runner":"ubuntu-24.04-arm"},{"target":"x86_64-pc-windows-msvc","runner":"windows-2025"},{"target":"aarch64-pc-windows-msvc","runner":"windows-11-arm"}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"target":"x86_64-unknown-linux-musl","runner":"ubuntu-26.04"}]' || '[{"target":"aarch64-apple-darwin","runner":"macos-26"},{"target":"x86_64-apple-darwin","runner":"macos-26-intel"},{"target":"x86_64-unknown-linux-musl","runner":"ubuntu-26.04"},{"target":"aarch64-unknown-linux-musl","runner":"ubuntu-26.04-arm"},{"target":"x86_64-pc-windows-msvc","runner":"windows-2025"},{"target":"aarch64-pc-windows-msvc","runner":"windows-11-arm"}]') }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
