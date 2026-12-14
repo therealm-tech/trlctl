@@ -8,7 +8,14 @@
   "vulnerabilityAlerts": { "labels": ["security"] },
   "prHourlyLimit": 0,
   "prConcurrentLimit": 0,
-  "lockFileMaintenance": { "enabled": true, "schedule": ["on monday"] },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["on monday"],
+    "commitMessagePrefix": "deps:",
+    "commitMessageAction": "refresh",
+    "commitMessageTopic": "the lockfiles",
+    "commitMessageExtra": ""
+  },
   "pre-commit": { "enabled": true },
   "packageRules": [
     {
@@ -54,6 +61,11 @@
       "matchManagers": ["npm"],
       "matchPackageNames": ["astro", "@astrojs/**", "satteri"],
       "groupName": "astro"
+    },
+    {
+      "description": "mise.toml and the trivy-action `version` input stay on one trivy: bumped apart, contributors and CI scan with different versions",
+      "matchDepNames": ["trivy", "aquasecurity/trivy"],
+      "groupName": "trivy"
     },
     {
       "description": "@astrojs/check accepts TypeScript 5 and 6 only (peer dependency): a later major fails `npm ci`",

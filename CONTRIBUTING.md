@@ -265,10 +265,10 @@ and is skipped on pull requests from forks.
 [Renovate](renovate.json) proposes the dependency updates, from the
 [`renovate`](.github/workflows/renovate.yaml) workflow. It writes with the
 `RENOVATE_TOKEN` secret, a token whose pull requests trigger CI, which
-`GITHUB_TOKEN`'s do not. Its pull requests are read and merged by hand, and
-the
-[Dependency dashboard](https://github.com/therealm-tech/trlctl/issues?q=is%3Aissue+%22Dependency+dashboard%22)
-issue lists what it holds back.
+`GITHUB_TOKEN`'s do not. Its pull requests are read and merged by hand.
+What it holds back, an update whose lookup failed or one it ignores, is in
+its debug log: run the workflow by hand with `dryRun` ticked and `logLevel`
+set to `debug`, and read the log of its `run Renovate` step.
 
 ## Submitting a change
 
