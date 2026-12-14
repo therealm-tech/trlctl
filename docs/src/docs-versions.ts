@@ -43,7 +43,8 @@ export function planBuilds(tags: readonly string[]): PlannedBuild[] {
 	for (const tag of tags) {
 		const match = STABLE_TAG.exec(tag);
 		if (!match) continue;
-		const [, major, minor, patch] = match.map(Number) as [number, number, number, number];
+		const [major, minor, patch] = match.slice(1).map(Number);
+		if (major === undefined || minor === undefined || patch === undefined) continue;
 		const key = `v${major}.${minor}`;
 		const known = lastPatchByMinor.get(key);
 		if (!known || patch > known.patch) {

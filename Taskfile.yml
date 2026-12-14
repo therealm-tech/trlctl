@@ -42,7 +42,7 @@ tasks:
       - TRLCTL_UPDATE_SCHEMA=1 cargo test --lib docs::model
 
   coverage:
-    desc: Run the tests and the documentation site's tests and measure their coverage
+    desc: Run the tests, the documentation site's and the site template's tests and measure their coverage
     deps:
       - docs:deps
     cmds:
@@ -50,12 +50,19 @@ tasks:
       - cargo llvm-cov report --html
       - mkdir -p docs/coverage
       - npm --prefix docs run coverage | tee docs/coverage/summary.txt
+      - >-
+        node --test --experimental-test-coverage
+        --test-coverage-include='src/docs/site/src/*.mjs'
+        --test-reporter=spec --test-reporter-destination=stdout
+        --test-reporter=lcov --test-reporter-destination=docs/coverage/site-lcov.info
+        tests/site/*.test.mjs | tee docs/coverage/site-summary.txt
 
   coverage:summary:
     desc: Print the summary of the last coverage run
     cmds:
       - cargo llvm-cov report
       - sed -n '/start of coverage report/,/end of coverage report/p' docs/coverage/summary.txt
+      - sed -n '/start of coverage report/,/end of coverage report/p' docs/coverage/site-summary.txt
 
   docs:
     desc: Build every version of the documentation site

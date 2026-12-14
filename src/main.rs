@@ -149,7 +149,7 @@ enum DocsCommand {
 #[derive(Args)]
 struct ServeArgs {
     /// Site `trlctl docs site` created, with its dependencies installed (`npm ci`)
-    #[arg(env = "TRLCTL_DOCS_SERVE_DIR", default_value = ".")]
+    #[arg(env = "TRLCTL_DOCS_SERVE_DIR", default_value_os_t = PathBuf::from("."))]
     dir: PathBuf,
 
     #[command(flatten)]
@@ -306,7 +306,7 @@ fn source_url(value: &str) -> Result<String, String> {
 #[derive(Args)]
 struct InitArgs {
     /// Directory to initialise
-    #[arg(long, env = "TRLCTL_DIR", default_value = ".")]
+    #[arg(long, env = "TRLCTL_DIR", default_value_os_t = PathBuf::from("."))]
     dir: PathBuf,
 
     /// Name of the cluster to create under `clusters/`; prompted for when missing
@@ -343,11 +343,11 @@ struct InitArgs {
 #[derive(Args)]
 struct LayoutArgs {
     /// Layout root of the repo catalogue (the directory holding `apps/`)
-    #[arg(long, env = "TRLCTL_CATALOG", default_value = ".")]
+    #[arg(long, env = "TRLCTL_CATALOG", default_value_os_t = PathBuf::from("."))]
     catalog: PathBuf,
 
     /// Layout root of the repo platform (the directory holding `envs/` and `clusters/`)
-    #[arg(long, env = "TRLCTL_PLATFORM", default_value = ".")]
+    #[arg(long, env = "TRLCTL_PLATFORM", default_value_os_t = PathBuf::from("."))]
     platform: PathBuf,
 }
 
@@ -356,7 +356,7 @@ struct LayoutArgs {
 #[derive(Args)]
 struct DocsLayoutArgs {
     /// Layout root of the repo catalogue (the directory holding `apps/`)
-    #[arg(long, env = "TRLCTL_CATALOG", default_value = ".")]
+    #[arg(long, env = "TRLCTL_CATALOG", default_value_os_t = PathBuf::from("."))]
     catalog: PathBuf,
 
     /// Layout root of a repo platform (the directory holding `envs/` and `clusters/`)
@@ -367,7 +367,7 @@ struct DocsLayoutArgs {
     #[arg(
         long,
         env = "TRLCTL_PLATFORM",
-        default_value = ".",
+        default_values_os_t = vec![PathBuf::from(".")],
         value_delimiter = ','
     )]
     platform: Vec<PathBuf>,
