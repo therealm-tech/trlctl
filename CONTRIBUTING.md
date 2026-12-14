@@ -235,6 +235,7 @@ Most hooks fix the file or name the line at fault. Those worth a word:
 | `cargo-clippy` | Clippy with `pedantic`, warnings denied | Edit the code; a lint that must be allowed gets a scoped `#[allow]` with its reason |
 | `mise-fmt` | Formatting of [`mise.toml`](mise.toml) | Rewrites the file; re-run |
 | `biome` | Formatting and lint of the documentation site's code | `npm --prefix docs exec biome check --write .` |
+| `biome-site-template` | Formatting and lint of the site template embedded in the binary (`src/docs/site/`) and of its tests (`tests/site/`), with the documentation site's configuration | `npm --prefix docs exec -- biome check --write --config-path=docs src/docs/site tests/site` |
 | `astro-check` | Types of the site's code and the frontmatter of its pages | Edit the file it names |
 | `zizmor` | Security of the workflows, offline audits | Edit the workflow |
 | `renovate-config-validator` | [`renovate.json`](renovate.json), migrated keys included | `npx --package renovate renovate-config-validator --strict --migrate` |

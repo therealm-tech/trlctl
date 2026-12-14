@@ -90,6 +90,12 @@ repos:
         language: system
         files: ^docs/
         pass_filenames: false
+      - id: biome-site-template
+        name: biome (site template and its tests)
+        entry: npm --prefix docs exec -- biome check --config-path=docs src/docs/site tests/site
+        language: system
+        files: ^(src/docs/site|tests/site|docs/biome\.json|docs/package-lock\.json)
+        pass_filenames: false
       - id: astro-check
         name: astro check
         entry: npm --prefix docs run check

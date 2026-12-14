@@ -3,15 +3,9 @@ import { test } from "node:test";
 import { prefixBase, prefixHtml } from "../../src/docs/site/src/links.mjs";
 
 test("prefixes root-absolute links only", () => {
-	assert.equal(
-		prefixBase("/layout/envs/dev/", "/gitops/"),
-		"/gitops/layout/envs/dev/",
-	);
+	assert.equal(prefixBase("/layout/envs/dev/", "/gitops/"), "/gitops/layout/envs/dev/");
 	assert.equal(prefixBase("../dev/", "/gitops/"), "../dev/");
-	assert.equal(
-		prefixBase("//cdn.example.com/a.js", "/gitops/"),
-		"//cdn.example.com/a.js",
-	);
+	assert.equal(prefixBase("//cdn.example.com/a.js", "/gitops/"), "//cdn.example.com/a.js");
 	assert.equal(prefixBase("/layout/", "/"), "/layout/");
 });
 
