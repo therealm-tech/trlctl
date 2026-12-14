@@ -295,22 +295,6 @@
 	font-size: var(--sl-text-sm);
 }
 
-.sl-markdown-content .tl-manifests td:last-child {
-	font-family: var(--__sl-font-mono);
-}
-
-/* A kind's files share its row span: only its first row draws a rule. */
-.sl-markdown-content .tl-manifests tr.tl-first td {
-	border-top: 1px solid var(--sl-color-gray-5);
-	padding-top: 0.5rem;
-}
-
-.sl-markdown-content .tl-manifests td.tl-kind {
-	padding-inline-start: 0;
-	font-weight: 600;
-	vertical-align: top;
-}
-
 .sl-markdown-content .tl-sbom td {
 	padding-inline-start: 1rem;
 	font-size: var(--sl-text-sm);
@@ -341,6 +325,22 @@
    chart or image spanning its rows, which only the first one rules off. */
 .sl-markdown-content .tl-sbom-cluster td {
 	border-bottom: 0;
+}
+
+.sl-markdown-content .tl-manifests td:last-child {
+	font-family: var(--__sl-font-mono);
+}
+
+.sl-markdown-content .tl-manifests td.tl-kind {
+	padding-inline-start: 0;
+	font-weight: 600;
+	vertical-align: top;
+}
+
+/* A kind's files share its row span: only its first row draws a rule. */
+.sl-markdown-content .tl-manifests tr.tl-first td {
+	border-top: 1px solid var(--sl-color-gray-5);
+	padding-top: 0.5rem;
 }
 
 .sl-markdown-content .tl-sbom-cluster tr.tl-first td {

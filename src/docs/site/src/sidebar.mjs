@@ -6,9 +6,7 @@
 export const CHILD = "trlctl-child";
 
 export function flatten(entries) {
-	return entries.flatMap((entry) =>
-		entry.type === "link" ? [entry] : flatten(entry.entries),
-	);
+	return entries.flatMap((entry) => (entry.type === "link" ? [entry] : flatten(entry.entries)));
 }
 
 // Where a route under the layout goes in the menu: its section, the place it
@@ -63,21 +61,12 @@ function placeEntries(name, { page, links, current }) {
 	const own = page && { ...titled(page), isCurrent: page.isCurrent || current };
 	if (links.length === 0) return own ? [own] : [];
 	const overview = own ? [{ ...own, label: "Overview" }] : [];
-	return [
-		group(
-			page?.label ?? name,
-			[...overview, ...links.map((l) => titled(l))],
-			true,
-		),
-	];
+	return [group(page?.label ?? name, [...overview, ...links.map((l) => titled(l))], true)];
 }
 
 // A cluster: its page, then its bootstrap and documents, set in below it.
 function clusterEntries({ page, links }) {
-	return [
-		...(page ? [titled(page)] : []),
-		...links.map((link) => titled(link, { class: CHILD })),
-	];
+	return [...(page ? [titled(page)] : []), ...links.map((link) => titled(link, { class: CHILD }))];
 }
 
 // A `docs/` subdirectory: the title of its `README.md` names the group, and
@@ -109,8 +98,7 @@ function regroup(links, prefix) {
 		else target.links.push(link);
 	}
 	const places = (section) => [...(sections.get(section) ?? new Map())];
-	const section = (label, entries) =>
-		entries.length > 0 ? [group(label, entries, false)] : [];
+	const section = (label, entries) => (entries.length > 0 ? [group(label, entries, false)] : []);
 	const envs = places("Envs");
 	return [
 		...places("Overview").flatMap(([, { links }]) => links),
@@ -129,9 +117,7 @@ function regroup(links, prefix) {
 				)
 			: []),
 		...places("Docs").flatMap(([name, value]) => docsEntries(name, value)),
-		...places("Guides").flatMap(([, { links }]) =>
-			links.map((link) => titled(link)),
-		),
+		...places("Guides").flatMap(([, { links }]) => links.map((link) => titled(link))),
 	];
 }
 
