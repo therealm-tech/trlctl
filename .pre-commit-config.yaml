@@ -39,7 +39,7 @@ repos:
           - --offline
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: b9ab06295dde57a02f8fabeedcf389e4c73368f5  # frozen: 45.34.2
+    rev: 30bb96ce7d2cd25c0ec0fe6814991bee3749ef0c  # frozen: 45.34.3
     hooks:
       - id: renovate-config-validator
         args:
