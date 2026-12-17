@@ -1,6 +1,7 @@
 pub(crate) mod argocd;
 pub(crate) mod config;
 pub(crate) mod dependencies;
+pub(crate) mod extra_manifests;
 pub(crate) mod manifests;
 pub(crate) mod source;
 
@@ -129,13 +130,18 @@ fn load_catalogue(catalog: &Path, out: &mut Findings) -> Result<BTreeMap<String,
         let file = relative(catalog, &path);
         check_name(&name, &format!("apps/{name}/"), out);
         let files = level_files(catalog, &dir, out)?;
-        manifests::check_directory(
-            catalog,
-            &dir.join(EXTRA_MANIFESTS),
-            "§6.8",
-            "an app's `extra-manifests/`",
-            out,
-        )?;
+        let extra = dir.join(EXTRA_MANIFESTS);
+        if manifests::is_kustomize(&extra)? {
+            extra_manifests::check(catalog, &extra, out)?;
+        } else {
+            manifests::check_directory(
+                catalog,
+                &extra,
+                "§6.8",
+                "an app's `extra-manifests/`",
+                out,
+            )?;
+        }
         let own = effective([&files.app]);
         let sources = ["chart", "path"].iter().filter(|f| is_set(&own, f)).count();
         if sources != 1 {

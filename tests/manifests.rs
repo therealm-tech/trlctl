@@ -334,6 +334,95 @@ fn adds_the_extra_manifests_of_the_app_unless_the_instance_opts_out() {
     );
 }
 
+/// An app `k` whose `extra-manifests/` is Kustomize: a `NetworkPolicy` it
+/// lists, one it does not, and a `ConfigMap` generated from a Python file.
+fn kustomized_extra_manifests(layout: &Layout) {
+    layout.app("k", "app:\n  path: apps/k/manifests\n  namespace: k\n");
+    layout.write("layout/apps/k/manifests/.keep", "");
+    layout.write(
+        "layout/apps/k/extra-manifests/kustomization.yaml",
+        "namePrefix: k-\nresources:\n  - policies/deny.yaml\nconfigMapGenerator:\n  - name: code\n    files:\n      - code/main.py\ngeneratorOptions:\n  disableNameSuffixHash: true\n",
+    );
+    layout.write(
+        "layout/apps/k/extra-manifests/policies/deny.yaml",
+        "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: deny\n",
+    );
+    layout.write(
+        "layout/apps/k/extra-manifests/policies/unlisted.yaml",
+        "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: unlisted\n",
+    );
+    layout.write(
+        "layout/apps/k/extra-manifests/code/main.py",
+        "print('hello')\n",
+    );
+}
+
+#[test]
+fn builds_kustomize_extra_manifests_unless_the_instance_opts_out() {
+    let layout = Layout::new();
+    kustomized_extra_manifests(&layout);
+    layout.write(
+        "layout/clusters/c1/envs/dev/apps/k/without/app.yaml",
+        "app:\n  extraManifests: false\n",
+    );
+
+    layout.render("out").assert().success();
+
+    assert_eq!(
+        layout.rendered("out"),
+        [
+            "c1/dev/k/default/ConfigMap_k-code.yaml",
+            "c1/dev/k/default/NetworkPolicy.networking.k8s.io_k-deny.yaml",
+        ]
+    );
+}
+
+#[test]
+fn generates_a_config_map_from_a_non_yaml_file_of_the_extra_manifests() {
+    let layout = Layout::new();
+    kustomized_extra_manifests(&layout);
+
+    layout.render("out").assert().success();
+
+    let config_map = layout.read("out/c1/dev/k/default/ConfigMap_k-code.yaml");
+    assert!(
+        config_map.contains("main.py: |\n    print('hello')\n"),
+        "{config_map}"
+    );
+}
+
+#[test]
+fn refuses_an_object_kustomize_extra_manifests_name_like_a_manifest() {
+    let layout = Layout::new();
+    kustomized_extra_manifests(&layout);
+    layout.write(
+        "layout/clusters/c1/envs/dev/apps/k/default/manifests/code.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: k-code\n",
+    );
+
+    let assert = layout.render("out").assert();
+
+    assert.code(2).stderr(contains(
+        "c1/dev/k/default: §6.8, §7.3: ConfigMap_k-code.yaml is declared twice",
+    ));
+}
+
+#[test]
+fn fails_when_kustomize_cannot_build_the_extra_manifests() {
+    let layout = Layout::new();
+    kustomized_extra_manifests(&layout);
+    layout.write(
+        "layout/apps/k/extra-manifests/kustomization.yaml",
+        "resources:\n  - policies\n",
+    );
+
+    let assert = layout.render("out").assert();
+
+    assert.code(2).stderr(contains(
+        "c1/dev/k/default: cannot render the extra manifests",
+    ));
+}
+
 #[test]
 fn keeps_the_cache_out_of_the_output() {
     let layout = Layout::new();

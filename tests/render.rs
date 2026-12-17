@@ -208,6 +208,60 @@ fn shows_the_extra_manifests_in_starlight() {
 }
 
 #[test]
+fn shows_who_builds_kustomize_extra_manifests() {
+    let site = Site::new();
+    fs::write(
+        site.root
+            .join("apps/whoami/extra-manifests/kustomization.yaml"),
+        "resources:\n  - network-policies/allow-http.yaml\n",
+    )
+    .unwrap();
+
+    site.render(markdown(), LinkStyle::Files).unwrap();
+
+    let prod = site.read(WHOAMI_PROD);
+    let app = site.read("catalog/apps/whoami/index.md");
+    assert!(
+        prod.contains(
+            "The extra manifests of the app are built by Kustomize from `extra-manifests/kustomization.yaml`.\n"
+        ),
+        "{prod}"
+    );
+    assert!(!prod.contains("allow-http.yaml"), "{prod}");
+    assert!(
+        app.contains(
+            "The extra manifests of the app, built by Kustomize from `extra-manifests/kustomization.yaml` \
+             and deployed by every instance but"
+        ),
+        "{app}"
+    );
+}
+
+#[test]
+fn shows_who_builds_kustomize_extra_manifests_in_starlight() {
+    let site = Site::new();
+    fs::write(
+        site.root
+            .join("apps/whoami/extra-manifests/kustomization.yaml"),
+        "resources:\n  - network-policies/allow-http.yaml\n",
+    )
+    .unwrap();
+
+    site.render(Templates::Preset(Preset::Starlight), LinkStyle::Routes)
+        .unwrap();
+
+    let prod = site.read(WHOAMI_PROD);
+    assert!(
+        prod.contains(
+            "<p class=\"tl-hint\">The extra manifests of the app are built by Kustomize from \
+             <span class=\"tl-chip tl-lv-catalogue\" title=\"apps/whoami/\">catalogue</span> \
+             <span>extra-manifests/kustomization.yaml</span>.</p>"
+        ),
+        "{prod}"
+    );
+}
+
+#[test]
 fn shows_the_keys_a_level_overrides_and_folds_a_long_file() {
     let site = Site::new();
     let keys = |value: &str| -> String {

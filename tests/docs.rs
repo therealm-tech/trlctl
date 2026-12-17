@@ -106,6 +106,34 @@ fn lists_the_extra_manifests_of_an_app_and_of_the_instances_that_deploy_them() {
 }
 
 #[test]
+fn points_at_the_kustomization_of_kustomize_extra_manifests() {
+    let (_dir, root) = example();
+    let kustomization = "apps/whoami/extra-manifests/kustomization.yaml";
+    fs::write(
+        root.join(kustomization),
+        "resources:\n  - network-policies/allow-http.yaml\n",
+    )
+    .unwrap();
+
+    let model = export(&root, &[&root]).unwrap();
+
+    let app = &model.catalog.apps["whoami"];
+    let prod = &model.instances[WHOAMI_PROD];
+    let dev = &model.instances["nonprod-1/dev/whoami/default"];
+    assert_eq!(
+        app.extra_manifests_kustomization.as_deref(),
+        Some(kustomization)
+    );
+    assert_eq!(app.extra_manifests, Vec::<String>::new());
+    assert_eq!(
+        prod.extra_manifests_kustomization.as_deref(),
+        Some(kustomization)
+    );
+    assert_eq!(prod.extra_manifests, Vec::<String>::new());
+    assert_eq!(dev.extra_manifests_kustomization, None);
+}
+
+#[test]
 fn chains_the_level_files_that_set_each_value() {
     let (_dir, root) = example();
     let model = export(&root, &[&root]).unwrap();

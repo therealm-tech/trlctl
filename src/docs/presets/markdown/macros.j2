@@ -194,7 +194,7 @@ The inventory lists no chart and no image.
 
 {{ configuration(id, instance) }}
 {{ overrides(id, instance) }}
-{% if instance.extraManifestObjects or instance.manifestObjects or opts_out(instance) %}
+{% if instance.extraManifestObjects or instance.manifestObjects or instance.extraManifestsKustomization or opts_out(instance) %}
 
 ## Plain manifests
 
@@ -202,6 +202,10 @@ The inventory lists no chart and no image.
 {% set step = instance.config.history["/extraManifests"] | last %}
 {% set level = all | selectattr("level", "eq", step.level) | first %}
 The extra manifests of the app are not deployed: {{ level.name }} {{ source(instance.cluster, level.role, step.file, basename(step.file)) }} sets `extraManifests` to `false`.
+
+{% endif %}
+{% if instance.extraManifestsKustomization %}
+The extra manifests of the app are built by Kustomize from {{ source(instance.cluster, all[0].role, instance.extraManifestsKustomization, "extra-manifests/kustomization.yaml") }}.
 
 {% endif %}
 {% if instance.extraManifestObjects or instance.manifestObjects %}

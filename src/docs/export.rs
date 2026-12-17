@@ -18,11 +18,13 @@ use crate::render::objects::from_yaml;
 use crate::urls::without_credentials;
 use crate::validate::config::{ConfigLevel, Loaded, Resolution, load, resolve};
 use crate::validate::dependencies::{self, Entry};
-use crate::validate::manifests::{EXTRA_MANIFESTS, deploys_extra_manifests, yaml_files};
+use crate::validate::manifests::{
+    EXTRA_MANIFESTS, KUSTOMIZATION, deploys_extra_manifests, is_kustomize, yaml_files,
+};
 use crate::validate::source::KUSTOMIZATION_FILES;
 use crate::validate::{
-    Finding, Findings, LevelFiles, entries, is_file, level_files, subdirectories, unreadable,
-    validate,
+    Finding, Findings, LevelFiles, entries, is_file, level_files, relative, subdirectories,
+    unreadable, validate,
 };
 
 /// The layout breaks the specification, so it has no model.
@@ -293,13 +295,14 @@ impl Walk<'_> {
                 .map(|(id, _)| id.clone())
                 .collect();
             let dir = self.catalog.join("apps").join(app);
-            let extra = yaml_files(self.catalog, &dir.join(EXTRA_MANIFESTS))?;
+            let extra = ExtraManifests::of(self.catalog, app)?;
             apps.insert(
                 app.clone(),
                 CatalogApp {
                     documentation: place(self.catalog, None, &dir)?,
-                    extra_manifests: extra.clone(),
-                    extra_manifest_objects: manifest_objects(self.catalog, &extra)?,
+                    extra_manifest_objects: manifest_objects(self.catalog, &extra.files)?,
+                    extra_manifests: extra.files,
+                    extra_manifests_kustomization: extra.kustomization,
                     instances: ids,
                 },
             );
@@ -370,13 +373,12 @@ impl Walk<'_> {
         }
         let instance_dir = format!("clusters/{cluster}/envs/{env}/apps/{app}/{instance}");
         let manifests = yaml_files(platform, &platform.join(&instance_dir).join("manifests"))?;
-        let extra_manifests = if deploys_extra_manifests(&config.effective) {
-            let dir = self.catalog.join("apps").join(app).join(EXTRA_MANIFESTS);
-            yaml_files(self.catalog, &dir)?
+        let extra = if deploys_extra_manifests(&config.effective) {
+            ExtraManifests::of(self.catalog, app)?
         } else {
-            Vec::new()
+            ExtraManifests::default()
         };
-        let extra_manifest_objects = manifest_objects(self.catalog, &extra_manifests)?;
+        let extra_manifest_objects = manifest_objects(self.catalog, &extra.files)?;
         let manifest_objects = manifest_objects(platform, &manifests)?;
         let id = format!("{cluster}/{env}/{app}/{instance}");
         debug!(%id, "instance resolved");
@@ -393,8 +395,9 @@ impl Walk<'_> {
                 bindings: BTreeMap::from([("argocd".to_owned(), resolved(argocd)?)]),
                 values_files,
                 values: resolved(values)?,
-                extra_manifests,
+                extra_manifests: extra.files,
                 extra_manifest_objects,
+                extra_manifests_kustomization: extra.kustomization,
                 manifests,
                 manifest_objects,
                 documentation,
@@ -402,6 +405,32 @@ impl Walk<'_> {
                 dependents: Vec::new(),
                 sbom: None,
             },
+        })
+    }
+}
+
+/// An app's `extra-manifests/`: its `.yaml` files when they are plain
+/// manifests, its kustomization file when it is Kustomize (layout
+/// specification §6.8). Paths are relative to the catalogue.
+#[derive(Default)]
+struct ExtraManifests {
+    files: Vec<String>,
+    kustomization: Option<String>,
+}
+
+impl ExtraManifests {
+    fn of(catalog: &Path, app: &str) -> Result<Self> {
+        let dir = catalog.join("apps").join(app).join(EXTRA_MANIFESTS);
+        Ok(if is_kustomize(&dir)? {
+            Self {
+                files: Vec::new(),
+                kustomization: Some(relative(catalog, &dir.join(KUSTOMIZATION))),
+            }
+        } else {
+            Self {
+                files: yaml_files(catalog, &dir)?,
+                kustomization: None,
+            }
         })
     }
 }

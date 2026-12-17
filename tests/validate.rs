@@ -44,6 +44,18 @@ impl Example {
         example
     }
 
+    /// The worked example with `whoami`'s `extra-manifests/` as a Kustomize
+    /// directory, which also generates a `ConfigMap` from a Python file.
+    fn kustomized() -> Self {
+        let example = Self::new();
+        example.write(WHOAMI_KUSTOMIZATION, KUSTOMIZATION);
+        example.write(
+            "apps/whoami/extra-manifests/code/main.py",
+            "print('hello')\n",
+        );
+        example
+    }
+
     fn write(&self, path: &str, content: &str) {
         let path = self.root.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1483,6 +1495,199 @@ fn reads_only_the_yaml_files_directly_in_a_plain_source() {
     example.write("apps/team-quotas/manifests/nested/quota.yaml", quota);
     example.write("apps/team-quotas/extra-manifests/quota.yaml", quota);
     assert_eq!(example.findings(), Vec::new());
+}
+
+const WHOAMI_KUSTOMIZATION: &str = "apps/whoami/extra-manifests/kustomization.yaml";
+const KUSTOMIZATION: &str = "resources:
+  - network-policies/allow-http.yaml
+  - network-policies/allow-same-namespace.yaml
+  - network-policies/default-deny-ingress.yaml
+configMapGenerator:
+  - name: code
+    files:
+      - code/main.py
+generatorOptions:
+  disableNameSuffixHash: true
+";
+
+#[test]
+fn accepts_a_kustomize_extra_manifests_generating_from_a_non_yaml_file() {
+    let example = Example::kustomized();
+
+    let findings = example.findings();
+
+    assert_eq!(findings, Vec::new());
+}
+
+#[test]
+fn accepts_the_kustomizations_below_a_kustomize_extra_manifests() {
+    let example = Example::new();
+    example.write(WHOAMI_KUSTOMIZATION, "resources:\n  - network-policies\n");
+    example.write(
+        "apps/whoami/extra-manifests/network-policies/kustomization.yaml",
+        "resources:\n  - allow-http.yaml\n",
+    );
+    example.write(
+        "apps/whoami/extra-manifests/unused/Kustomization",
+        "namespace: unread\n",
+    );
+
+    let findings = example.findings();
+
+    assert_eq!(findings, Vec::new());
+}
+
+#[test]
+fn rejects_another_kustomization_file_beside_kustomization_yaml() {
+    let example = Example::kustomized();
+    let file = "apps/whoami/extra-manifests/Kustomization";
+    example.write(file, "resources: []\n");
+
+    example.assert_finding(
+        file,
+        "§6.8",
+        "a Kustomize `extra-manifests/` holds `kustomization.yaml` and must not also hold `Kustomization`",
+    );
+}
+
+#[test]
+fn rejects_a_namespace_in_a_kustomization_the_extra_manifests_reach() {
+    let example = Example::new();
+    let nested = "apps/whoami/extra-manifests/network-policies/kustomization.yaml";
+    example.write(WHOAMI_KUSTOMIZATION, "resources:\n  - network-policies\n");
+    example.write(
+        nested,
+        "namespace: whoami\nresources:\n  - allow-http.yaml\n",
+    );
+
+    example.assert_finding(nested, "§6.8", "sets `namespace`");
+}
+
+#[test]
+fn rejects_a_namespace_transformer_in_the_extra_manifests() {
+    let example = Example::kustomized();
+    example.write(
+        WHOAMI_KUSTOMIZATION,
+        &format!(
+            "{KUSTOMIZATION}transformers:\n  - |\n    apiVersion: builtin\n    kind: NamespaceTransformer\n    metadata:\n      name: ns\n      namespace: whoami\n"
+        ),
+    );
+
+    example.assert_finding(
+        WHOAMI_KUSTOMIZATION,
+        "§6.8",
+        "uses a `NamespaceTransformer`",
+    );
+}
+
+#[test]
+fn rejects_a_plugin_that_is_not_built_in() {
+    let example = Example::kustomized();
+    let config = "apps/whoami/extra-manifests/transformers/render.yaml";
+    example.write(
+        WHOAMI_KUSTOMIZATION,
+        &format!("{KUSTOMIZATION}transformers:\n  - transformers/render.yaml\n"),
+    );
+    example.write(
+        config,
+        "apiVersion: example.com/v1\nkind: Render\nmetadata:\n  name: render\n",
+    );
+
+    example.assert_finding(config, "§6.8", "`Render` is not a built-in plugin");
+}
+
+#[test]
+fn rejects_helm_charts_in_the_extra_manifests() {
+    let example = Example::kustomized();
+    example.write(
+        WHOAMI_KUSTOMIZATION,
+        &format!("{KUSTOMIZATION}helmCharts:\n  - name: whoami\n"),
+    );
+
+    example.assert_finding(WHOAMI_KUSTOMIZATION, "§6.8", "sets `helmCharts`");
+}
+
+#[test]
+fn rejects_a_remote_resource_in_the_extra_manifests() {
+    let example = Example::kustomized();
+    let remote = "https://github.com/org/repo//policies?ref=v1";
+    example.write(
+        WHOAMI_KUSTOMIZATION,
+        &KUSTOMIZATION.replace("resources:\n", &format!("resources:\n  - {remote}\n")),
+    );
+
+    example.assert_finding(
+        WHOAMI_KUSTOMIZATION,
+        "§6.8",
+        &format!("`{remote}` is a remote resource"),
+    );
+}
+
+#[test]
+fn rejects_a_generator_reading_a_file_outside_the_extra_manifests() {
+    let example = Example::kustomized();
+    example.write(
+        WHOAMI_KUSTOMIZATION,
+        &KUSTOMIZATION.replace("code/main.py", "values=../values.yaml"),
+    );
+
+    example.assert_finding(
+        WHOAMI_KUSTOMIZATION,
+        "§6.8",
+        "`../values.yaml` reads files outside `apps/whoami/extra-manifests/`",
+    );
+}
+
+#[test]
+fn rejects_a_reference_the_build_cannot_find() {
+    let example = Example::kustomized();
+    example.write(
+        WHOAMI_KUSTOMIZATION,
+        &KUSTOMIZATION.replace("code/main.py", "code/missing.py"),
+    );
+
+    example.assert_finding(
+        WHOAMI_KUSTOMIZATION,
+        "§6.8",
+        "`code/missing.py` does not exist",
+    );
+}
+
+#[test]
+fn accepts_a_generator_giving_its_resource_a_namespace() {
+    let example = Example::kustomized();
+    example.write(
+        WHOAMI_KUSTOMIZATION,
+        &KUSTOMIZATION.replace("  - name: code\n", "  - name: code\n    namespace: other\n"),
+    );
+
+    let findings = example.findings();
+
+    assert_eq!(findings, Vec::new());
+}
+
+#[test]
+fn ignores_a_yml_file_of_a_kustomize_extra_manifests() {
+    let example = Example::kustomized();
+    example.write("apps/whoami/extra-manifests/notes.yml", "kind: Note\n");
+
+    let findings = example.findings();
+
+    assert_eq!(findings, Vec::new());
+}
+
+/// `validate` does not run `kustomize build`: `render` compares its output.
+#[test]
+fn leaves_the_resources_of_a_kustomize_extra_manifests_to_render() {
+    let example = Example::kustomized();
+    example.write(
+        &format!("{WHOAMI_PROD_MANIFESTS}/network-policy.yaml"),
+        POLICY,
+    );
+
+    let findings = example.findings();
+
+    assert_eq!(findings, Vec::new());
 }
 
 #[test]

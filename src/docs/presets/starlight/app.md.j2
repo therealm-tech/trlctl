@@ -37,14 +37,16 @@ sidebar:
 What every instance starts from.
 
 {{ m.configuration(ids[0], first, catalogue_only=true) }}
-{% if app.extraManifestObjects %}
+{% if app.extraManifestObjects or app.extraManifestsKustomization %}
 {% set opted = namespace(ids=[]) %}
 {% for id in ids %}{% if m.opts_out(model.instances[id]) %}{% set opted.ids = opted.ids + [id] %}{% endif %}{% endfor %}
 
 ## Plain manifests
 
-<p class="tl-hint">The extra manifests of the app, deployed by every instance{% if opted.ids %} but {% for id in opted.ids %}<a href="{{ link("instance", id) }}">{{ m.where(model.instances[id]) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.</p>
+<p class="tl-hint">The extra manifests of the app, {% if app.extraManifestsKustomization %}built by Kustomize from {{ m.source(first.cluster, "catalog", app.extraManifestsKustomization, "extra-manifests/kustomization.yaml") }} and {% endif %}deployed by every instance{% if opted.ids %} but {% for id in opted.ids %}<a href="{{ link("instance", id) }}">{{ m.where(model.instances[id]) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.</p>
+{% if app.extraManifestObjects %}
 {{ m.manifests(first.cluster, [[app.extraManifestObjects, levels(ids[0])[0]]], chips=false) }}
+{% endif %}
 {% endif %}
 {% else %}
 `{{ app.name }}` has no instance.

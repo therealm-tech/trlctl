@@ -239,7 +239,7 @@
 
 {{ configuration(id, instance) }}
 {{ overrides(id, instance) }}
-{% if instance.extraManifestObjects or instance.manifestObjects or opts_out(instance) %}
+{% if instance.extraManifestObjects or instance.manifestObjects or instance.extraManifestsKustomization or opts_out(instance) %}
 
 ## Plain manifests
 
@@ -247,6 +247,9 @@
 {% set step = instance.config.history["/extraManifests"] | last %}
 {% set level = all | selectattr("level", "eq", step.level) | first %}
 <p class="tl-hint">The extra manifests of the app are not deployed: {{ chip(step.level, level.name, step.level) }} {{ source(instance.cluster, level.role, step.file, basename(step.file)) }} sets <code>extraManifests</code> to <code>false</code>.</p>
+{% endif %}
+{% if instance.extraManifestsKustomization %}
+<p class="tl-hint">The extra manifests of the app are built by Kustomize from {{ chip(all[0].level, all[0].name, all[0].dir) }} {{ source(instance.cluster, all[0].role, instance.extraManifestsKustomization, "extra-manifests/kustomization.yaml") }}.</p>
 {% endif %}
 {% if instance.extraManifestObjects or instance.manifestObjects %}
 {{ manifests(instance.cluster, [[instance.extraManifestObjects, all[0]], [instance.manifestObjects, all[3]]]) }}

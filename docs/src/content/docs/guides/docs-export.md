@@ -64,7 +64,9 @@ holds:
   it;
 - each app's extra manifests, with the kind and name of each object they
   declare, which every instance deploys unless its effective configuration
-  sets `extraManifests` to `false`;
+  sets `extraManifests` to `false`, or, for a Kustomize `extra-manifests/`,
+  its `kustomization.yaml` in `extraManifestsKustomization`, since only
+  `kustomize build` knows the objects it declares;
 - the documentation files of every place the specification lets one
   document, with the content of each Markdown document, and the other files of
   `docs/` they reference;
