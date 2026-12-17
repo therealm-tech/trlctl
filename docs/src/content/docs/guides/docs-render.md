@@ -25,7 +25,8 @@ The presets write their pages around apps:
     overrides, a list compared item by item with the one it replaces, and a
     file with more than 8 such keys folded; its plain manifests, those of its
     `manifests/` and the extra manifests of the app it deploys, as the
-    objects they declare, by kind, with their name, file and level, or the
+    objects they declare, by kind, with their name, file and level, the
+    `kustomization.yaml` that builds a Kustomize `extra-manifests/`, or the
     file that leaves the extra manifests out; its SBOM, with
     [`--sbom`](#the-sbom); the `README.md` of the levels below the catalogue;
     its dependencies;

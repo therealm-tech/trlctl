@@ -169,9 +169,19 @@ they test.
   those entry points nor imported is not read.
 - **[`src/validate/manifests.rs`](src/validate/manifests.rs)** — the plain
   manifests an instance deploys besides a rendered source: an app's
-  `extra-manifests/` (§6.8) and an instance's `manifests/` (§7.3), with no
-  kustomization file in either, and no resource declared twice by them and by
-  the `.yaml` files of a catalogue source.
+  `extra-manifests/` with no `kustomization.yaml` directly in it (§6.8) and an
+  instance's `manifests/` (§7.3), with no kustomization file in either, and no
+  resource declared twice by them and by the `.yaml` files of a catalogue
+  source.
+- **[`src/validate/extra_manifests.rs`](src/validate/extra_manifests.rs)** —
+  an app's `extra-manifests/` that `kustomization.yaml` makes Kustomize
+  (§6.8): no other kustomization file beside it, and, in it and every
+  kustomization it reaches, references that exist under `extra-manifests/`
+  and are not remote, no `namespace` nor `NamespaceTransformer`, no
+  `helmCharts`, and built-in plugins only. Every file a kustomization lists
+  is followed: a directory holding a kustomization is checked in turn, and
+  the files a generator, transformer or validator entry names are read as
+  plugin configurations.
 - **[`src/docs/export.rs`](src/docs/export.rs)** — `docs export`: it runs
   `validate`, refuses a layout with a violation, then walks both layout roots
   again to resolve every instance into the model of
@@ -268,7 +278,8 @@ platform, and reads them in this order:
 
 1. **The catalogue**: each `apps/<app>/` holding an `app.yaml` is an app, whose
    `app.yaml` sets exactly one of `chart` and `path`, and whose
-   `extra-manifests/` holds no kustomization file.
+   `extra-manifests/` holds no kustomization file, or is Kustomize by a
+   `kustomization.yaml` directly in it.
 2. **The env level**: `envs/<env>/apps/<app>/`.
 3. **Each cluster**, `clusters/<cluster>/`: its `cluster.yaml`, its cluster×app
    level `clusters/<cluster>/apps/<app>/`, then each instance
@@ -318,7 +329,9 @@ of `apiVersion` does not count, and a manifest without a namespace lands in
 the instance's effective one. `validate` renders nothing, so of the source it
 knows only the `.yaml` files directly in a catalogue `manifests/` or
 `jsonnet/` that is not Kustomize; a resource a chart, a Kustomization or a
-Jsonnet file renders is not compared.
+Jsonnet file renders is not compared, nor are the extra manifests of a
+Kustomize `extra-manifests/`: what `kustomize build` gives them, generated
+objects and prefixed or suffixed names included, is only known to `render`.
 
 Once every instance of an env on a cluster is known, each entry of an
 instance's effective `dependencies` must designate at least one of them, and
@@ -389,8 +402,9 @@ instance, in the order of their ids, it renders the source:
 - a plain-manifests directory is the `.yaml` files directly in it.
 
 The extra manifests of its app, unless its effective `extraManifests` is
-`false`, and the `.yaml` files of the instance's `manifests/` are added to the
-source's objects. Every YAML document, and every element of a JSON array, is
+`false`, built with `kustomize build` when `kustomization.yaml` sits directly
+in `extra-manifests/`, and the `.yaml` files of the instance's `manifests/`
+are added to the source's objects. Every YAML document, and every element of a JSON array, is
 an object; a `v1` list contributes its items and an empty document nothing.
 An object without `kind`, `apiVersion` or `metadata.name` fails the instance,
 and so does one declared twice: the same API group, kind, namespace and name,
@@ -569,6 +583,12 @@ designating no instance has no edge. Warnings do not stop it.
 cannot read files, and a documentation site can load the whole layout from
 one JSON document. Only Markdown is embedded; the other files of `docs/` are
 listed by path, for a renderer to copy.
+
+**A Kustomize `extra-manifests/` is named, not built, in the model.** `docs
+export` runs no binary, so it reads the objects of plain manifests from their
+files, and gives a Kustomize `extra-manifests/` as its `kustomization.yaml`:
+listing the files it names would leave out what its generators build and the
+names its prefix, suffix and hashes give. `render` builds it.
 
 **Links rewritten, not kept.** A page stacks the `README.md` of several
 levels, written in as many directories: their relative links only work once

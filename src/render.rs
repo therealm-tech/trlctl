@@ -146,6 +146,18 @@ impl<T: Tools> Renderer<'_, T> {
         for file in &instance.extra_manifests {
             objects.extend(read_yaml(self.catalog, file)?);
         }
+        if let Some(kustomization) = &instance.extra_manifests_kustomization {
+            let file = self.catalog.join(kustomization);
+            let dir = file.parent().unwrap_or(&file);
+            let output = self
+                .tools
+                .kustomize_build(dir)
+                .with_context(|| format!("{id}: cannot render the extra manifests"))?;
+            objects.extend(from_yaml(
+                &output,
+                &format!("`kustomize build` of {}", relative(self.catalog, dir)),
+            )?);
+        }
         for file in &instance.manifests {
             objects.extend(read_yaml(self.platform, file)?);
         }

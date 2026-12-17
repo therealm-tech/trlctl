@@ -41,7 +41,7 @@ pub fn levels(instance: &Value, app: &Value) -> Value {
         (name, "platform", instance_dir.clone()),
     ];
     let mut files = files_by_level(instance, &instance_dir);
-    if !array(app, "extraManifests").is_empty() {
+    if !array(app, "extraManifests").is_empty() || app["extraManifestsKustomization"].is_string() {
         files[0].insert(format!("{app_dir}extra-manifests/"));
     }
     let levels: Vec<Value> = LEVELS
@@ -195,5 +195,18 @@ mod tests {
         );
         assert_eq!(levels[0]["role"], "catalog");
         assert_eq!(levels[3]["level"], "instance");
+    }
+
+    #[test]
+    fn lists_a_kustomize_extra_manifests_on_the_catalogue_level() {
+        let instance = json!({ "cluster": "lab", "env": "prod", "app": "web", "instance": "blue" });
+        let app = json!({
+            "extraManifests": [],
+            "extraManifestsKustomization": "apps/web/extra-manifests/kustomization.yaml",
+        });
+
+        let levels = levels(&instance, &app);
+
+        assert_eq!(levels[0]["files"], json!(["apps/web/extra-manifests/"]));
     }
 }

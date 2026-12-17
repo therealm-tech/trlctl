@@ -208,6 +208,60 @@ fn shows_the_extra_manifests_in_starlight() {
 }
 
 #[test]
+fn shows_who_builds_kustomize_extra_manifests() {
+    let site = Site::new();
+    fs::write(
+        site.root
+            .join("apps/whoami/extra-manifests/kustomization.yaml"),
+        "resources:\n  - network-policies/allow-http.yaml\n",
+    )
+    .unwrap();
+
+    site.render(markdown(), LinkStyle::Files).unwrap();
+
+    let prod = site.read(WHOAMI_PROD);
+    let app = site.read("catalog/apps/whoami/index.md");
+    assert!(
+        prod.contains(
+            "The extra manifests of the app are built by Kustomize from `extra-manifests/kustomization.yaml`.\n"
+        ),
+        "{prod}"
+    );
+    assert!(!prod.contains("allow-http.yaml"), "{prod}");
+    assert!(
+        app.contains(
+            "The extra manifests of the app, built by Kustomize from `extra-manifests/kustomization.yaml` \
+             and deployed by every instance but"
+        ),
+        "{app}"
+    );
+}
+
+#[test]
+fn shows_who_builds_kustomize_extra_manifests_in_starlight() {
+    let site = Site::new();
+    fs::write(
+        site.root
+            .join("apps/whoami/extra-manifests/kustomization.yaml"),
+        "resources:\n  - network-policies/allow-http.yaml\n",
+    )
+    .unwrap();
+
+    site.render(Templates::Preset(Preset::Starlight), LinkStyle::Routes)
+        .unwrap();
+
+    let prod = site.read(WHOAMI_PROD);
+    assert!(
+        prod.contains(
+            "<p class=\"tl-hint\">The extra manifests of the app are built by Kustomize from \
+             <span class=\"tl-chip tl-lv-catalogue\" title=\"apps/whoami/\">catalogue</span> \
+             <span>extra-manifests/kustomization.yaml</span>.</p>"
+        ),
+        "{prod}"
+    );
+}
+
+#[test]
 fn shows_the_keys_a_level_overrides_and_folds_a_long_file() {
     let site = Site::new();
     let keys = |value: &str| -> String {
@@ -569,7 +623,7 @@ fn renders_the_documented_template_example() {
     assert!(index.contains(
         "| [prod-eu-1/prod/whoami/default](clusters/prod-eu-1/envs/prod/apps/whoami/default/index.md) | helm `apps/whoami/charts/whoami` | `catalog-2026.10.0` | whoami | 0 |"
     ));
-    assert!(index.contains("THEREALM GitOps layout\n2.1."));
+    assert!(index.contains("THEREALM GitOps layout\n3.0."));
     let policies =
         site.read("clusters/nonprod-1/envs/dev/apps/team-network-policies/default/index.md");
     assert!(policies.contains("| depends on | [nonprod-1/dev/team-quotas/default]("));

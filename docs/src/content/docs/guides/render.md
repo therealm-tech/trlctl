@@ -7,7 +7,9 @@ sidebar:
 
 `trlctl render` writes, for every instance of a layout, the Kubernetes objects
 it deploys: its source rendered by its type, the extra manifests of its app
-unless it sets `extraManifests` to `false`, and the plain manifests of its
+unless it sets `extraManifests` to `false`, built with `kustomize build` when
+a `kustomization.yaml` sits directly in `extra-manifests/`, and the plain
+manifests of its
 `manifests/`. A pull request can then show what it changes in each cluster,
 and a scanner or an inventory reads the objects deployed rather than their
 templates.
@@ -58,7 +60,8 @@ An instance that declares one object twice, in its source, the extra
 manifests of its app or its `manifests/`, fails, as the specification forbids
 it: an object without a namespace counts as one in the instance's. Unlike
 `validate`, `render` sees the objects a chart, a Kustomization or a Jsonnet
-file declares.
+file declares, a Kustomize `extra-manifests/` included, under the names
+Kustomize gives them.
 
 ## How each source renders
 

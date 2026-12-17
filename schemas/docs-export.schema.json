@@ -93,11 +93,18 @@
           }
         },
         "extraManifests": {
-          "description": "The extra manifests of `apps/<app>/extra-manifests/`, which every\ninstance deploys unless its effective configuration sets\n`extraManifests` to `false`.",
+          "description": "The extra manifests of `apps/<app>/extra-manifests/`, which every\ninstance deploys unless its effective configuration sets\n`extraManifests` to `false`; empty for a Kustomize directory.",
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "extraManifestsKustomization": {
+          "description": "`apps/<app>/extra-manifests/kustomization.yaml` when that file makes\nthe directory Kustomize, whose objects only `kustomize build` knows;\n`null` otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "instances": {
           "description": "The ids of the app's instances.",
@@ -452,11 +459,18 @@
           }
         },
         "extraManifests": {
-          "description": "The extra manifests of its app the instance deploys: none when its\neffective configuration sets `extraManifests` to `false`.",
+          "description": "The extra manifests of its app the instance deploys: none when its\neffective configuration sets `extraManifests` to `false`, or when\nthey are a Kustomize directory.",
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "extraManifestsKustomization": {
+          "description": "The kustomization file of its app's Kustomize `extra-manifests/` when\nthe instance deploys them; `null` otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "instance": {
           "type": "string"

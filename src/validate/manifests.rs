@@ -1,5 +1,6 @@
-//! Plain manifests: an app's `extra-manifests/`, an instance's `manifests/`,
-//! the `.yaml` files of a catalogue source, and the resources they declare.
+//! Plain manifests: an app's `extra-manifests/` that is not Kustomize, an
+//! instance's `manifests/`, the `.yaml` files of a catalogue source, and the
+//! resources they declare.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,6 +17,15 @@ use super::{Findings, entries, is_dir, is_file, relative, unreadable};
 
 /// The directory of an app's extra manifests (layout specification §6.8).
 pub(crate) const EXTRA_MANIFESTS: &str = "extra-manifests";
+
+/// The one kustomization file that makes `extra-manifests/` a Kustomize
+/// directory (§6.8).
+pub(crate) const KUSTOMIZATION: &str = "kustomization.yaml";
+
+/// Whether `dir`, an app's `extra-manifests/`, is a Kustomize directory.
+pub(crate) fn is_kustomize(dir: &Path) -> Result<bool> {
+    is_file(&dir.join(KUSTOMIZATION))
+}
 
 /// Checks a directory of plain manifests read at any depth: no kustomization
 /// file (§6.8, §7.3), and a warning for a `.yml` file, which is not read.
@@ -186,13 +196,18 @@ pub(super) struct Instance<'a> {
 /// Layout specification §6.8, §7.3: the plain manifests an instance deploys
 /// alongside its source declare no resource twice. Of the source, only the
 /// `.yaml` files of a catalogue directory that is not Kustomize are known
-/// without rendering it.
+/// without rendering it, and of the extra manifests, only those of a
+/// directory that is not Kustomize.
 pub(super) fn check_conflicts(instance: &Instance, out: &mut Findings) -> Result<()> {
     let namespace = instance.effective.get("namespace").and_then(Value::as_str);
     let source = source_manifests(instance)?;
-    let extra = if deploys_extra_manifests(instance.effective) {
-        let dir = instance.catalog.join("apps").join(instance.app);
-        yaml_files(instance.catalog, &dir.join(EXTRA_MANIFESTS))?
+    let dir = instance
+        .catalog
+        .join("apps")
+        .join(instance.app)
+        .join(EXTRA_MANIFESTS);
+    let extra = if deploys_extra_manifests(instance.effective) && !is_kustomize(&dir)? {
+        yaml_files(instance.catalog, &dir)?
     } else {
         Vec::new()
     };

@@ -300,11 +300,11 @@ fn outside_message(reference: &str, catalog: &Path, app_dir: &Path) -> String {
     )
 }
 
-fn is_remote(reference: &str) -> bool {
+pub(super) fn is_remote(reference: &str) -> bool {
     reference.contains("//") || reference.contains("?ref=") || reference.starts_with("git@")
 }
 
-fn stays_inside(from: &Path, reference: &str, root: &Path) -> bool {
+pub(super) fn stays_inside(from: &Path, reference: &str, root: &Path) -> bool {
     let reference = Path::new(reference);
     if reference.is_absolute() {
         return false;

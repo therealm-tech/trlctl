@@ -43,13 +43,31 @@ In JSON, each finding carries `file`, `severity` (`error` or `warning`),
 
 ## Plain manifests
 
-The extra manifests of an app, under `apps/<app>/extra-manifests/`, and the
-plain manifests of an instance's `manifests/` must hold no kustomization file
-and declare no resource twice: neither one that the other declares, for an
-instance that deploys both, nor one that the source declares. `validate`
-renders no chart, Kustomization or Jsonnet, so of the source it compares only
-the `.yaml` files directly in a catalogue `manifests/` or `jsonnet/`. A `.yml`
-file in either directory gets a warning: only `.yaml` files are deployed.
+The extra manifests of an app, under `apps/<app>/extra-manifests/`, are plain
+manifests, unless a `kustomization.yaml` directly in that directory makes it
+Kustomize. Plain extra manifests and the plain manifests of an instance's
+`manifests/` must hold no kustomization file and declare no resource twice:
+neither one that the other declares, for an instance that deploys both, nor
+one that the source declares. `validate` renders no chart, Kustomization or
+Jsonnet, so of the source it compares only the `.yaml` files directly in a
+catalogue `manifests/` or `jsonnet/`. A `.yml` file in either directory gets
+a warning: only `.yaml` files are deployed.
+
+A Kustomize `extra-manifests/` holds no `kustomization.yml` or
+`Kustomization` beside its `kustomization.yaml`. That kustomization, and
+every one it reaches through its resources, components, generators,
+transformers and validators, must:
+
+- reference only files and directories that exist under
+  `apps/<app>/extra-manifests/`, and no remote resource;
+- set neither `namespace` nor a `NamespaceTransformer`: a resource may carry
+  its own namespace, in its manifest or through a generator's `namespace`;
+- build with the default options of `kustomize build`: no `helmCharts`, and
+  no plugin other than a built-in one, `apiVersion: builtin`.
+
+`validate` does not run `kustomize build`, so it compares none of the
+resources a Kustomize `extra-manifests/` renders:
+[`render`](/guides/render/) does.
 
 ## Argo CD settings
 

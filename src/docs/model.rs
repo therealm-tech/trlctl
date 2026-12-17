@@ -47,11 +47,15 @@ pub struct CatalogApp {
     pub documentation: Documentation,
     /// The extra manifests of `apps/<app>/extra-manifests/`, which every
     /// instance deploys unless its effective configuration sets
-    /// `extraManifests` to `false`.
+    /// `extraManifests` to `false`; empty for a Kustomize directory.
     pub extra_manifests: Vec<String>,
     /// The Kubernetes objects those extra manifests declare, in file and
     /// document order.
     pub extra_manifest_objects: Vec<ManifestObject>,
+    /// `apps/<app>/extra-manifests/kustomization.yaml` when that file makes
+    /// the directory Kustomize, whose objects only `kustomize build` knows;
+    /// `null` otherwise.
+    pub extra_manifests_kustomization: Option<String>,
     /// The ids of the app's instances.
     pub instances: Vec<String>,
 }
@@ -177,11 +181,15 @@ pub struct Instance {
     /// them; empty for a source that is not a Helm chart.
     pub values: Resolved,
     /// The extra manifests of its app the instance deploys: none when its
-    /// effective configuration sets `extraManifests` to `false`.
+    /// effective configuration sets `extraManifests` to `false`, or when
+    /// they are a Kustomize directory.
     pub extra_manifests: Vec<String>,
     /// The Kubernetes objects those extra manifests declare, in file and
     /// document order.
     pub extra_manifest_objects: Vec<ManifestObject>,
+    /// The kustomization file of its app's Kustomize `extra-manifests/` when
+    /// the instance deploys them; `null` otherwise.
+    pub extra_manifests_kustomization: Option<String>,
     /// The plain manifests of the instance's `manifests/`.
     pub manifests: Vec<String>,
     /// The Kubernetes objects those manifests declare, in file and document
