@@ -3,7 +3,7 @@
 
 /// Version of the specification the crate implements.
 // `scripts/release.sh` reads this line to fill the documentation site's compatibility matrix.
-pub const SPEC_VERSION: &str = "2.1";
+pub const SPEC_VERSION: &str = "3.0";
 
 pub mod docs;
 pub mod git;
