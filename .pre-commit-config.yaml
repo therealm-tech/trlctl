@@ -29,7 +29,7 @@ repos:
         exclude: ^tests/fixtures/.*/charts/[^/]+/templates/
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 30bb96ce7d2cd25c0ec0fe6814991bee3749ef0c  # frozen: 45.34.3
+    rev: 753c1e571e0ad38324a14bcf8bbddd107520a7cf  # frozen: 45.54.4
     hooks:
       - id: renovate-config-validator
         args:
